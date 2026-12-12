@@ -49,6 +49,30 @@ async function waitFor(expression) {
   throw Error("Timeout for " + expression + " " + await evaluate("document.body.innerText.slice(-500)"));
 }
 
+async function seekSong(seconds) {
+  await evaluate("songSeek.value=" + seconds + "; songSeek.dispatchEvent(new Event('input'))");
+  await waitFor("!audio.seeking && !video.seeking");
+}
+
+async function independentPlayback() {
+  assert.ok(await evaluate("!$('independent').hidden && !$('music').checked && $('music').disabled"));
+  await seekSong(2.1);
+  await evaluate("$('play').click()");
+  await waitFor("edit.playing && !video.paused && video.currentTime>0.1");
+  assert.ok(await evaluate("audio.paused && Math.abs(audio.currentTime-2.1)<0.05"));
+  await seekSong(4.4);
+  assert.ok(await evaluate("!video.paused && video.currentTime<2"));
+  await evaluate("$('playSong').click()");
+  await waitFor("!audio.paused && audio.currentTime>4.5");
+  assert.ok(await evaluate("!video.paused"));
+  await evaluate("video.currentTime=2.7");
+  await waitFor("!video.seeking");
+  await evaluate("$('from').click()");
+  assert.ok(await evaluate("video.paused && !audio.paused && audio.currentTime>4.5"));
+  await evaluate("$('playSong').click()");
+  await waitFor("audio.paused");
+}
+
 async function test() {
   const {targetId} = await send("Target.createTarget", {url:"about:blank"});
   sessionId = (await send("Target.attachToTarget", {targetId, flatten:true})).sessionId;
@@ -60,21 +84,49 @@ async function test() {
   assert.ok(await evaluate("drawn.size < 100"));
   await evaluate("$('roots').lastChild.click()");
   assert.equal(await evaluate("root"), "Songs 2");
-  await evaluate("$('clear').click(); $('query').value='test song'; filter(); $('each').click()");
-  await waitFor("rows.length===2 && document.querySelectorAll('.art img').length===2 && [...document.images].every(i=>i.naturalWidth)");
+  await evaluate("document.querySelector('.card').click()");
+  await waitFor("edit && !edit.busy");
+  assert.ok(await evaluate("songSeek.disabled && $('playSong').disabled"));
+  await evaluate("dialog.close()");
+  await waitFor("!edit");
+
+  await evaluate("$('clear').click(); $('query').value='test song'; filter(); document.querySelector('.card').click()");
+  await waitFor("edit && !edit.busy && !songSeek.disabled");
+  assert.ok(await evaluate("!edit.source && songSeek.max > 5.9"));
+  await seekSong(2.3);
+  assert.ok(await evaluate("audio.paused && Math.abs(audio.currentTime-2.3)<0.05 && $('songClock').textContent.startsWith('0:02.3')"));
+  await evaluate("$('playSong').click()");
+  await waitFor("!audio.paused && audio.currentTime>2.4 && songSeek.valueAsNumber>2.3");
+  await seekSong(1.1);
+  assert.ok(await evaluate("!audio.paused && Math.abs(audio.currentTime-1.1)<0.5"));
+  await evaluate("$('playSong').click()");
+  await waitFor("audio.paused");
+  await evaluate("$('playSong').click(); dialog.close()");
+  await waitFor("!edit && audio.paused && !audio.hasAttribute('src')");
+  await evaluate("$('each').click()");
+  await waitFor("rows.length===3 && document.querySelectorAll('.art img').length===3 && [...document.images].every(i=>i.naturalWidth)");
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && edit.source && video.readyState>=2");
   assert.equal(await evaluate("edit.label"), "demo.mp4");
+  assert.equal(await evaluate("songSeek.valueAsNumber"), 0);
+  await evaluate("[...$('current').children].find(b=>b.innerText.includes('mv-bg.mp4')).click()");
+  await waitFor("!edit.busy && edit.label==='mv-bg.mp4' && video.readyState>=2");
+  await independentPlayback();
   if (mode === "online") {
     await evaluate("$('terms').value='StepMania Springtime Kommisar'; $('searchForm').requestSubmit()");
     await waitFor("!edit.busy && $('matches').childElementCount>0");
     await evaluate("$('terms').value='https://youtu.be/jNQXAC9IVRw'; $('searchForm').requestSubmit()");
     await waitFor("!edit.busy && edit.label.includes('youtu.be') && video.readyState>=2");
+    await independentPlayback();
   }
+  await evaluate("$('render').click()");
+  await waitFor("edit.cut && !edit.busy && video.readyState>=2");
+  await independentPlayback();
   const {root} = await send("DOM.getDocument");
   const {nodeId} = await send("DOM.querySelector", {nodeId:root.nodeId, selector:"#upload"});
   await send("DOM.setFileInputFiles", {nodeId, files:[localFile]});
   await waitFor("!edit.busy && edit.label==='preview.avi' && video.readyState>=2");
+  assert.ok(await evaluate("$('independent').hidden && $('music').checked"));
   await evaluate("video.currentTime=2.4");
   await waitFor("!video.seeking");
   await evaluate("$('from').click(); video.currentTime=5.7");
@@ -83,9 +135,19 @@ async function test() {
   assert.deepEqual(await evaluate("[start(),end()]"), [2.4, 5.7]);
   await evaluate("$('play').click()");
   await waitFor("!audio.paused && audio.currentTime>0.1");
+  await seekSong(1.3);
+  await waitFor("!audio.paused && audio.currentTime>=1.3 && Math.abs(video.currentTime-audio.currentTime-2.65)<0.2");
+  assert.deepEqual(await evaluate("[start(),end()]"), [2.4, 5.7]);
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy");
   assert.ok(await evaluate("Math.abs(edit.cut.duration-3.3)<0.1"));
+  await evaluate("$('play').click()");
+  await waitFor("!audio.paused && audio.currentTime<1");
+  await seekSong(1.5);
+  await waitFor("!audio.paused && audio.currentTime>=1.5 && Math.abs(video.currentTime-audio.currentTime-0.25)<0.2");
+  await seekSong(4.5);
+  await waitFor("!edit.playing && video.paused && !audio.paused && audio.currentTime>4.6");
+  assert.ok(await evaluate("edit.cut && !$('review').hidden"));
   await evaluate("$('each').click(); $('install').click()");
   await waitFor("!edit && rows[0].kind==='Managed'");
   await evaluate("document.querySelector('.card').click()");

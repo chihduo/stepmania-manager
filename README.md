@@ -36,13 +36,21 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 - For songs with several chart formats, the manager checks SSC before SMA, then SM and legacy formats. A single local movie can be picked automatically by StepMania. A script-generated `mv-bg.mp4` is labeled **Script**. The old script's pack log is displayed when available.
 - Click any local movie in the editor to preview or recut it. Alternatively, edit the suggested YouTube query, paste an HTTPS YouTube video link or choose a video file from Windows. The source limit is 1 GiB. Search fetches up to ten candidates and their thumbnails. Only a selected result or pasted URL starts downloading video. Use media you have permission to use.
 
+## Listen to the local song
+
+Drag the song slider to any point and click **Play song**. You can listen before choosing a video, seek during playback, and pause or resume at the same position. With the slider focused, the left and right arrow keys move in 0.1-second steps.
+
+**Downloaded videos play independently.** Start or pause the local song at any point, then scrub the movie and set the cut points without moving the song slider. **Play cut** plays only the video in this mode. This applies to YouTube searches and links, recognized yt-dlp filenames, the older script’s mv-bg movies and downloads identified by the latest install record.
+
+For other videos, turn off **Sync song with cut** to use the same independent controls. With synchronization enabled, seeking the song during **Play cut** also moves the video. If you seek outside the cut, the song continues on its own. Seeking leaves trim points and prepared MP4s unchanged.
+
 ## Trim and save
 
 **Start** and **End** are absolute positions in the source movie, in seconds. The initial range begins at zero and ends at the earlier of the source ending and the local song length plus two seconds, rounded down to a tenth. If the audio duration is unknown, the default uses the full source. **Use default** resets the range.
 
 Scrub the source and click **Set here** next to either point, drag the two sliders or enter times in 0.1-second steps. For example, to skip a seven-second intro and keep a 90-second clip, set Start to 7 and End to 97. A warning appears if the video is shorter than the song.
 
-**Play cut** previews the selection with the chart's own song audio. The preview approximates beat zero using the song offset. Check the actual start, middle and end in StepMania, especially for remixes and custom timing. The app does not match the audio waveforms or reconstruct a shortened game edit automatically.
+For synchronized playback, **Play cut** approximates beat zero using the song offset. Check the actual start, middle and end in StepMania, especially for remixes and custom timing. The app does not match the audio waveforms or reconstruct a shortened game edit automatically.
 
 **Prepare MP4** creates and verifies a silent H.264, yuv420p, 30 fps movie up to 1920 × 1080. A two-second ending fade is enabled by default and shortened for very short clips. The player switches to the rendered clip. Change either endpoint or reset the range to return to the source. **Save MP4** downloads a copy through the browser.
 

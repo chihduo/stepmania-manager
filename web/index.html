@@ -58,8 +58,15 @@
       <div id="sourceLabel"></div>
       <div class="playbar">
         <button id="play" disabled>▶ &nbsp;Play cut</button>
-        <label><input id="music" type="checkbox" checked> Song audio</label>
+        <label id="syncOption"><input id="music" type="checkbox" disabled> Sync song with cut</label>
+        <span id="independent" hidden>Song and video play separately</span>
         <div id="clock">0:00.0</div>
+      </div>
+      <div class="songbar" role="group" aria-label="Local song">
+        <button type="button" id="playSong" disabled>▶ Play song</button>
+        <input type="range" id="songSeek" min="0" max="0" value="0" step="0.1"
+               aria-label="Local song position" disabled>
+        <span id="songClock">0:00.0 / —</span>
       </div>
       <fieldset disabled id="trim">
         <div class="row"><h3>Trim video</h3><button id="reset">Use default</button></div>

@@ -16,7 +16,7 @@ def fixtures(game):
     folder = game / "Songs" / "Dance pack" / "Test Song"
     folder.mkdir(parents=True)
     (folder / "Song.ssc").write_bytes(
-        b"#TITLE:Test Song;\r\n#ARTIST:Demo;\r\n#MUSIC:test.mp3;\r\n"
+        b"#TITLE:Test Song;\r\n#ARTIST:Demo;\r\n#MUSIC:test.mp3;\r\n#OFFSET:0.250;\r\n"
         b"#BGCHANGES:0=demo.mp4=1=0=0=0;\r\n#NOTEDATA:;\r\n#NOTES:\r\n0000\r\n;\r\n"
     )
     (folder / "Inactive.sm").write_bytes(b"#TITLE:Inactive;\r\n")
@@ -26,6 +26,7 @@ def fixtures(game):
                     folder / "demo.mp4"], check=True)
     subprocess.run([*ffmpeg, "testsrc2=s=240x160:r=25:duration=8", "-c:v", "mpeg4",
                     folder / "preview.avi"], check=True)
+    shutil.copyfile(folder / "demo.mp4", folder / "mv-bg.mp4")
     for i in range(4854):
         item = game / ("Songs 2" if i % 2 else "Songs") / f"Pack {i%46:02d}" / f"Fixture {i:04d}"
         item.mkdir(parents=True)

@@ -124,7 +124,8 @@ class Manager:
             result = self.media.render(key, start, end, fade)
             ref = secrets.token_hex(16)
             self.clips[ref] = (song["id"], song["stamp"], result["clip"],
-                               dict(start=start, end=end, fade=fade, source=str(data.get("source", ""))[:250]))
+                               dict(start=start, end=end, fade=fade, downloaded=data.get("downloaded") is True,
+                                    source=str(data.get("source", ""))[:250]))
             return {**result, "ref": ref}
         if action in ("install", "undo"):
             if self.readonly:

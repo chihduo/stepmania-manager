@@ -230,7 +230,7 @@ function sourceButton(image, title, desc, load) {
   return button;
 }
 function openEditor(song) {
-  edit = {song, detail:{}, source:null, cut:null, busy:false, playing:false};
+  edit = {song, detail:{}, source:null, cut:null, busy:false, playing:false, syncLocal:true};
   $("songName").textContent = [song.title, song.artist].filter(Boolean).join("  ·  ");
   $("where").textContent = song.path + " / " + song.chart;
   $("terms").value = [song.artist, song.title, song.subtitle, "MV"].filter(Boolean).join(" ");
@@ -241,7 +241,12 @@ function openEditor(song) {
   $("sourceLabel").textContent = $("length").textContent = "";
   $("intro").hidden = false;
   $("clock").textContent = "0:00.0";
-  $("music").checked = $("fade").checked = true;
+  $("fade").checked = true;
+  $("music").checked = false;
+  $("music").disabled = true;
+  $("syncOption").hidden = false;
+  $("independent").hidden = true;
+  updateSongBar();
   $("upload").value = "";
   const choices = song.movies.map((file, index) => ({file, index}));
   choices.sort((a,b) => Number(b.file === song.video) - Number(a.file === song.video));
@@ -258,8 +263,6 @@ function openEditor(song) {
     const detail = await request("detail", {song:song.id});
     if (edit !== session) return;
     session.detail = detail;
-    $("music").disabled = !detail.audio;
-    $("music").checked = !!detail.audio;
     if (detail.audio) audio.src = "media/" + detail.audio;
     if (detail.music_error) warn(detail.music_error);
     if (detail.duration) info.unshift("Song " + time(detail.duration) + " · " + song.music);
@@ -274,16 +277,19 @@ function openEditor(song) {
         $("current").querySelectorAll("button")[choices.findIndex(c => c.file === song.file)]);
   });
 }
-function stop() {
+// The cut owns the song player only while synchronized preview is running.
+const synced = () => edit?.playing && $("music").checked;
+function stopCut() {
+  if (synced()) audio.pause();
   video.pause();
-  audio.pause();
   if (edit) edit.playing = false;
   $("play").textContent = "▶  Play cut";
 }
 dialog.oncancel = e => { if (edit?.writing) e.preventDefault(); };
 $("close").onclick = () => dialog.close();
 dialog.onclose = () => {
-  stop();
+  stopCut();
+  audio.pause();
   edit = null;
   for (const el of [video,audio]) {
     el.removeAttribute("src");
@@ -291,13 +297,29 @@ dialog.onclose = () => {
   }
 };
 
+function isDownload(action, label, backup) {
+  if (action === "youtube") return true;
+  // Recognize the original shell script, yt-dlp filenames and older install records.
+  const downloadedName = name => /^mv-bg\.(mp4|avi)$/i.test(name) ||
+    /\[[\w-]{11}\](?:\.\w+)?$/.test(name);
+  if (downloadedName(label)) return true;
+  if (action !== "local" || backup?.movie !== label) return false;
+  const previous = backup.details?.source || "";
+  return backup.details?.downloaded === true || /^https:\/\//i.test(previous) || downloadedName(previous);
+}
+
 function loadSource(action, args, label, button) {
   task(action === "youtube" ? "Downloading selected video and preparing a preview…" : "Preparing preview…", async session => {
-    stop();
+    stopCut();
     const source = await request(action, args instanceof File ? args : {song:session.song.id, ...args});
     if (edit !== session) return;
     session.source = source;
     session.label = label;
+    session.downloaded = isDownload(action, label, session.detail.backup);
+    $("syncOption").hidden = session.downloaded;
+    $("independent").hidden = !session.downloaded;
+    $("music").disabled = session.downloaded || !session.detail.audio;
+    $("music").checked = !$("music").disabled && session.syncLocal;
     session.previewCut = false;
     for (const el of document.querySelectorAll(".source")) el.classList.toggle("on", el === button);
     $("intro").hidden = true;
@@ -346,7 +368,7 @@ function resetTrim() {
   changed("start");
 }
 function changed(endpoint) {
-  stop();
+  stopCut();
   if (edit.previewCut) {
     edit.previewCut = false;
     video.src = "media/" + edit.source.preview;
@@ -381,23 +403,71 @@ for (const [id,slider,mark] of [["start","in","from"],["end","out","to"]]) {
   };
 }
 
+const songSeek = $("songSeek");
+function updateSongBar() {
+  const ready = edit?.detail.audio && !audio.error && Number.isFinite(audio.duration) && audio.duration > 0;
+  const position = ready ? audio.currentTime : 0;
+  songSeek.disabled = $("playSong").disabled = !ready;
+  songSeek.max = ready ? audio.duration : 0;
+  songSeek.value = position;
+  $("songClock").textContent = time(position) + " / " + (ready ? time(audio.duration) : "—");
+  songSeek.setAttribute("aria-valuetext", $("songClock").textContent);
+  $("playSong").textContent = audio.paused ? "▶ Play song" : "Ⅱ Pause song";
+}
+for (const event of ["loadedmetadata", "durationchange", "timeupdate", "play", "pause", "ended", "error"])
+  audio.addEventListener(event, updateSongBar);
+
+function playSong() {
+  const session = edit;
+  audio.play().catch(error => {
+    if (session !== edit || error.name === "AbortError") return;
+    if (edit.playing) $("music").checked = false;
+    warn("Song audio could not start. " + error.message);
+  });
+}
+$("playSong").onclick = () => {
+  const paused = audio.paused;
+  if (synced()) stopCut();
+  if (paused) playSong();
+  else audio.pause();
+};
+
+// The source uses absolute movie time, whereas the prepared MP4 starts at zero.
+const songOrigin = () => (edit.previewCut ? 0 : start()) + (Number(edit.song.offset) || 0);
+songSeek.oninput = () => {
+  const position = songSeek.valueAsNumber;
+  if (synced()) {
+    const target = position + songOrigin();
+    const first = edit.previewCut ? 0 : start();
+    if (target >= first && target < first + end() - start()) {
+      video.currentTime = target;
+    } else {
+      // The local song can extend beyond either end of the movie.
+      const resume = !video.paused;
+      stopCut();
+      if (resume) playSong();
+    }
+  }
+  audio.currentTime = position;
+  updateSongBar();
+};
+
 function syncMusic() {
-  if (!edit?.playing || !$("music").checked || !edit.detail.audio) return audio.pause();
-  const offset = Number(edit.song.offset) || 0;
-  const elapsed = video.currentTime - (edit.previewCut ? 0 : start()) - offset;
+  if (!synced()) return;
+  const elapsed = video.currentTime - songOrigin();
   if (elapsed < 0 || elapsed >= edit.detail.duration) return audio.pause();
   if (Math.abs(audio.currentTime - elapsed) > 0.15) audio.currentTime = elapsed;
-  if (audio.paused && !video.paused && video.readyState >= 3) {
-    audio.play().catch(error => {
-      if (error.name === "AbortError") return;
-      $("music").checked = false;
-      warn("Song audio could not start. Enable it to retry.");
-    });
-  }
+  if (audio.paused && !video.paused && video.readyState >= 3) playSong();
 }
-$("music").onchange = syncMusic;
+$("music").onchange = () => {
+  edit.syncLocal = $("music").checked;
+  if (!edit.playing) return;
+  if (edit.syncLocal) syncMusic();
+  else audio.pause();
+};
 $("play").onclick = async () => {
-  if (edit.playing) return stop();
+  if (edit.playing) return stopCut();
+  if ($("music").checked) audio.pause();
   video.muted = true;
   video.currentTime = edit.previewCut ? 0 : start();
   edit.playing = true;
@@ -406,20 +476,21 @@ $("play").onclick = async () => {
     await video.play();
     syncMusic();
   } catch (e) {
-    stop();
+    stopCut();
     warn(e.message);
   }
 };
-video.onwaiting = video.onseeking = () => audio.pause();
+video.onwaiting = video.onseeking = video.onpause = () => {
+  if (synced()) audio.pause();
+};
 video.onplaying = syncMusic;
-video.onpause = () => audio.pause();
-video.onended = stop;
+video.onended = () => { if (edit?.playing) stopCut(); };
 video.ontimeupdate = () => {
   if (!edit?.source) return;
   const t = video.currentTime + (edit.previewCut ? start() : 0);
   $("clock").textContent = time(t) + " / " + time(edit.source.duration);
   if (!edit.playing) return;
-  if (t >= end() || t < start() - 0.05) stop();
+  if (t >= end() || t < start() - 0.05) stopCut();
   else syncMusic();
 };
 video.onerror = () => {
@@ -427,9 +498,9 @@ video.onerror = () => {
 };
 
 $("render").onclick = () => task("Encoding and verifying a silent MP4…", async session => {
-  stop();
+  stopCut();
   const data = {song:session.song.id,key:session.source.key,start:start(),end:end(),
-                fade:$("fade").checked,source:session.label};
+                fade:$("fade").checked,source:session.label,downloaded:session.downloaded};
   const result = await request("render",data);
   if (edit !== session) return;
   if (data.start !== start() || data.end !== end() || data.fade !== $("fade").checked)
@@ -457,7 +528,8 @@ function writeSong(action) {
     (end()-start() < edit.detail.duration - 0.1 ? "This clip ends before the song does.\n\n" : "");
   if (!confirm(description + "\n" + s.path + "\n\nClose StepMania before continuing.")) return;
   task("Verifying and updating this song…", async session => {
-    stop();
+    stopCut();
+    audio.pause();
     const updated = await request(action, {song:s.id,stamp:s.stamp,ref:session.cut?.ref,confirm:true});
     songs = songs.map(item => item.id === s.id ? updated : item);
     filter(false);
