@@ -1,0 +1,74 @@
+"""Exercise a packaged manager in Chrome using only disposable song folders."""
+import argparse
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import threading
+from zipfile import ZipFile
+
+from bundle import build
+
+
+def fixtures(game):
+    folder = game / "Songs" / "Dance pack" / "Test Song"
+    folder.mkdir(parents=True)
+    (folder / "Song.ssc").write_bytes(
+        b"#TITLE:Test Song;\r\n#ARTIST:Demo;\r\n#MUSIC:test.mp3;\r\n"
+        b"#BGCHANGES:0=demo.mp4=1=0=0=0;\r\n#NOTEDATA:;\r\n#NOTES:\r\n0000\r\n;\r\n"
+    )
+    (folder / "Inactive.sm").write_bytes(b"#TITLE:Inactive;\r\n")
+    ffmpeg = ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i"]
+    subprocess.run([*ffmpeg, "sine=frequency=440:duration=6", folder / "test.mp3"], check=True)
+    subprocess.run([*ffmpeg, "testsrc2=s=320x180:r=30:duration=10", "-c:v", "libx264",
+                    folder / "demo.mp4"], check=True)
+    subprocess.run([*ffmpeg, "testsrc2=s=240x160:r=25:duration=8", "-c:v", "mpeg4",
+                    folder / "preview.avi"], check=True)
+    for i in range(4854):
+        item = game / ("Songs 2" if i % 2 else "Songs") / f"Pack {i%46:02d}" / f"Fixture {i:04d}"
+        item.mkdir(parents=True)
+        (item / "Example.sm").write_text(f"#TITLE:Fixture {i:04d};\n#ARTIST:Sample;\n#NOTES:0000;\n")
+    return folder
+
+
+def snapshot(folder):
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--online", action="store_true", help="also try a live yt-dlp search and short download")
+    args = parser.parse_args()
+    browser = shutil.which("google-chrome") or shutil.which("chromium")
+    if not browser or not shutil.which("node"):
+        parser.error("The browser check needs Chrome or Chromium and Node.js.")
+    with TemporaryDirectory() as tmp:
+        game = Path(tmp) / "Trial Game"
+        with ZipFile(build()) as archive:
+            archive.extractall(game)
+        sys.path.insert(0, str(game / "VideoManager"))
+        import manager
+
+        folder = fixtures(game)
+        original = snapshot(folder)
+        app = manager.Manager(game, Path(tmp) / "cache", readonly=False)
+        with manager.serve(app) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                subprocess.run(["node", Path(__file__).resolve().with_suffix(".cjs"),
+                                browser, server.origin + server.prefix, folder / "preview.avi",
+                                "online" if args.online else "offline"],
+                               cwd=tmp, check=True, timeout=160)
+            finally:
+                server.shutdown()
+                thread.join()
+        if snapshot(folder) != original:
+            raise RuntimeError("Undo did not restore the original song folder.")
+        print("Packaged browser checks passed. Original file hashes match.")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>StepMania • Video manager design preview</title>
+<style>
+:root{--bg:#f4f6f9;--line:#dce2ea;--ink:#172336;--muted:#5b697d;--deep:#116b60;--mint:#e4f6f0;--dark:#172335;--warn:#934912;--butter:#fff1da}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif;margin:0}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button,input[type=search],input[type=number],select{padding:8px 13px;border:1px solid #cfd8e1;border-radius:8px;background:#fff;font-weight:550}
+button:hover,select:hover{border-color:#619487;background:#f2faf8}
+button:disabled{cursor:default;opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ed9857;outline-offset:1px}
+button.primary{background:var(--deep);color:white;border-color:var(--deep)}
+button.primary:hover{background:#0a554d}
+button.soft{background:var(--mint);color:#0f6658;border-color:#b6e1d5}
+h1,h2,h3,p{margin:0}
+h1{font-size:26px;font-weight:720;letter-spacing:-.8px}
+h2{font-size:17px;letter-spacing:-.3px}
+p,small,.sub{color:var(--muted);font-size:13px}
+small{display:block}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.wrap{flex-wrap:wrap}
+header{background:var(--dark);color:white}
+.bar,main,footer{max-width:1390px;margin:auto;padding:0 30px}
+.bar{min-height:70px}
+.brand{font-size:18px;letter-spacing:-.4px;font-weight:650}
+.brand span{color:#aab9cf;font-size:14px;font-weight:500;border-right:1px solid #4f5c71;padding-right:12px;margin-right:2px;letter-spacing:.1px}
+.mark{background:#93e4ca;width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#123334}
+#queue{background:#2a384d;color:white;border-color:#526277}
+#queue:hover{background:#354860}
+#count,.pill{border-radius:6px;padding:3px 8px;white-space:nowrap;font-size:12px;font-weight:650}
+#count{margin-left:8px;background:#98e8ce;color:#123f36}
+.hint{color:#c8d3e3;font-size:12px}
+main{display:grid;grid-template-columns:302px minmax(0,1fr);gap:22px;align-items:start;margin-top:22px}
+.panel{border:1px solid var(--line);border-radius:14px;background:white;box-shadow:0 3px 8px #15355004;overflow:hidden}
+.controls{padding:17px 15px;display:grid;gap:11px;border-bottom:1px solid var(--line)}
+.controls input,.controls select{width:100%;font-size:13px;font-weight:450}
+.roots{display:flex;gap:2px;background:#edf1f6;border-radius:8px;padding:3px}
+.roots button{flex:1;color:#566476;border:1px solid transparent;font-size:13px;padding:5px 2px;background:none}
+.roots .on{border-color:#dbe3ea;color:#172e41;background:#fff;box-shadow:0 1px 3px #1a29351a;border-radius:6px}
+#list{max-height:calc(100vh - 345px);min-height:240px;overflow-y:auto}
+.item{display:block;width:100%;border:0;border-radius:0;text-align:left;padding:13px 15px;border-bottom:1px solid #edf0f4;background:white}
+.item.on{background:#edfaf6;box-shadow:inset 4px 0 var(--deep)}
+.item:hover{background:#f3f7fa}
+.item b{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:14px}
+.item small{margin:2px 0 7px;font-weight:450;font-size:12px}
+.pill{display:inline-block;background:#ecf1f7;color:#47556a;font-size:11px}
+.pill.good{background:var(--mint);color:#0c6558}
+.pill.warm{background:var(--butter);color:var(--warn)}
+.pill.blue{background:#eaeffe;color:#3e58a0}
+.item .pill{margin-right:5px}
+#detail{min-width:0;padding:21px 24px 20px}
+.path{overflow-wrap:anywhere}
+.meta{margin:6px 0 17px}
+.mini{letter-spacing:1.3px;text-transform:uppercase;font-size:10.5px;font-weight:700}
+#note{font-size:13px;border-left:3px solid #7abdac;background:#f0f8f6;padding:9px 12px;margin-bottom:15px;color:#23594f}
+#note.warn{background:#fff7ea;color:#844818;border-left-color:#e9ad56}
+.comparison{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.monitor{min-width:0}
+.monitor .label{margin-bottom:7px;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:650}
+.monitor small{margin-top:6px;font-size:12px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.frame{position:relative;isolation:isolate;overflow:hidden;background:#273a55;border-radius:10px;aspect-ratio:2.23;color:white}
+.frame .time,.frame .sample{position:absolute;bottom:8px;left:9px;z-index:3;background:#0a182bcf;padding:3px 7px;border-radius:4px;font:11px/1.45 ui-monospace,monospace}
+.frame .sample{left:auto;right:9px;letter-spacing:.8px;font-family:inherit;font-size:10px;font-weight:600}
+.frame:before,.frame:after{position:absolute;content:"";inset:0;z-index:-1}
+.frame:before{background:radial-gradient(circle at var(--sun,65%) 44%,var(--orb) 0 11%,transparent 11.4%),linear-gradient(175deg,var(--sky),var(--haze) 72%);z-index:-3}
+.frame:after{background:var(--ridge);clip-path:polygon(0 57%,9% 40%,19% 55%,28% 38%,42% 68%,51% 55%,56% 63%,72% 49%,85% 63%,94% 43%,100% 53%,100% 100%,0 100%);opacity:.75;z-index:-2}
+.frame i{position:absolute;inset:0;background:var(--front);clip-path:polygon(0 67%,14% 54%,28% 67%,38% 57%,53% 78%,70% 62%,77% 66%,96% 39%,100% 44%,100% 100%,0 100%)}
+.frame .word{position:absolute;top:43%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:clamp(14px,1.75vw,27px);font-weight:780;letter-spacing:2px;text-shadow:0 2px 10px #0c102667;white-space:nowrap}
+.cold{--orb:#f7dfbb;--sky:#54609a;--haze:#faa99a;--ridge:#524579;--front:#222b4d}
+.gold{--orb:#fdf4b0;--sky:#df735f;--haze:#ffd991;--ridge:#c75645;--front:#653548}
+.sea{--orb:#ebffcc;--sky:#277c8e;--haze:#a6edd5;--ridge:#276075;--front:#153b59}
+.violet{--orb:#fff2f3;--sky:#833b87;--haze:#f994d3;--ridge:#6546a0;--front:#282655}
+.empty{background:#edf1f7;color:#63738a;display:grid;place-items:center;font-weight:600}
+.empty:before,.empty:after{display:none}
+.strip{margin:12px 0 17px;padding:10px 13px;background:#f5f7fa;border-radius:9px}
+.strip label,.strip .sub{font-size:12px;font-weight:550}
+#seek{accent-color:var(--deep);min-width:60px;flex:1}
+#offset{padding:4px 6px;width:76px;font-variant-numeric:tabular-nums;font-size:13px}
+#pos{font:12px ui-monospace,monospace}
+#choices{margin:10px 0 16px;display:grid;gap:6px}
+.choice{display:flex;align-items:center;gap:12px;background:#fff;text-align:left;padding:9px 12px;border-color:var(--line)}
+.choice.on{background:#f1fbf8;box-shadow:inset 0 0 0 1px var(--deep);border-color:var(--deep)}
+.choice .radio{border:1.5px solid #a9b5c4;border-radius:50%;width:16px;height:16px;flex-shrink:0}
+.choice.on .radio{border:5px solid var(--deep);background:#fff}
+.choice small{font-size:12px;font-weight:450}
+.choice .pill{margin-left:auto}
+.actions{border-top:1px solid var(--line);padding-top:15px}
+#status{flex:1;min-width:165px;font-size:12px;color:#496275}
+footer{padding-top:14px;padding-bottom:25px;display:flex;gap:12px;justify-content:space-between;align-items:center}
+footer p{font-size:12px}
+#reset{background:transparent;border:0;color:var(--deep);font-size:12px;white-space:nowrap}
+dialog{width:min(520px,95vw);border:none;border-radius:15px;padding:24px;color:var(--ink);box-shadow:0 12px 60px #071c3944}
+dialog::backdrop{background:#0f203570}
+dialog p{margin-top:8px}
+#queueContent{margin:12px 0 19px;max-height:50vh;overflow:auto}
+.job{border-top:1px solid var(--line);padding:11px 0}
+.job strong{font-size:13px}
+.job button{font-size:12px;padding:4px 9px}
+.job small{margin-top:4px;overflow-wrap:anywhere;font-size:12px}
+@media(max-width:1050px){main{grid-template-columns:243px minmax(0,1fr);gap:12px}.bar,main,footer{padding-left:14px;padding-right:14px}#detail{padding:16px}.hint{max-width:195px;text-align:right}.comparison{gap:10px}.frame{aspect-ratio:1.85}.strip .row{flex-wrap:wrap}.brand span{display:none}}
+@media(max-width:800px){main{grid-template-columns:1fr;margin-top:12px}.bar{min-height:60px}.brand{font-size:16px}.hint{display:none}#list{display:flex;max-height:none;min-height:0;overflow-x:auto}.item{flex:0 0 200px;border-right:1px solid var(--line)}.controls{grid-template-columns:1fr 1fr;gap:7px;padding:10px}.controls>div:first-child{display:none}.controls input{grid-column:1/-1;grid-row:1}.item.on{box-shadow:inset 0 -3px 0 var(--deep)}.meta{margin-bottom:11px}#detail{padding:14px}.frame .sample{display:none}}
+@media(max-width:550px){.brand .mark{display:none}.brand{font-size:15px}#queue{font-size:12px;padding:7px 8px}.monitor .label{display:grid;justify-items:start;gap:4px}.frame{aspect-ratio:1.24}.frame .word{font-size:11px;letter-spacing:.4px}.choice{flex-wrap:wrap;gap:6px 9px;padding:8px}.choice .desc{width:calc(100% - 27px)}.choice .pill{margin:0 0 0 24px}.strip label[for=offset]{width:55%}#status{flex-basis:100%}.sub{font-size:12px}h1{font-size:22px}.actions button{font-size:13px}.roots button{font-size:12px}.controls select{font-size:12px;padding:6px}.bar{gap:4px}}
+@media(max-width:550px){.controls{grid-template-columns:1.12fr 1fr}.roots button{white-space:nowrap;flex:auto;padding:5px 3px}.controls select{min-width:0}.brand::after{content:"DEMO";font-size:9px;letter-spacing:.6px;color:#a3ead3}}
+</style>
+<header><div class="bar row between">
+<div class="brand row"><div class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M3 4v12M7 4l10 6-10 6z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg></div><span>StepMania 6</span>Video manager</div>
+<div class="row"><div class="hint">Design preview · Sample video details only</div><button id="queue">Review queue <span id="count">0</span></button></div></div></header>
+<main>
+<aside class="panel"><div class="controls">
+<div class="row between"><h2>Song library</h2><p id="total"></p></div>
+<input type="search" placeholder="Find a song, artist or pack" id="search" aria-label="Filter songs">
+<div class="roots" id="roots"><button class="on">Both</button><button>Songs</button><button>Songs 2</button></div>
+<select aria-label="Filter by background" id="filter"><option>All backgrounds</option><option>Pack video</option><option>Script match</option><option>Missing video</option><option>Needs attention</option><option>Reviewed</option></select>
+</div><div id="list" aria-label="Example songs"></div></aside>
+<section class="panel" id="detail"></section>
+</main>
+<footer><p>Interactive design only. Folder names come from your earlier inventory. All video details and frames are illustrative. No playback, network or file access.</p><button id="reset">Reset demo</button></footer>
+<dialog id="drawer"><div class="row between"><h2>Review queue</h2><button id="close">Close</button></div><p>Simulate a change and undo it here. Your files will stay untouched.</p><div id="queueContent"></div><div class="row between"><small id="summary"></small><button class="primary" id="apply">Simulate apply</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+// Only the inventory paths and chart types come from the user's files.
+const songs=[
+['DISCOTHEQUE','Nana Mizuki','Songs','DDR POP','ssc','Pack video','original.avi','480p','The .ssc file takes priority over .sm. Replace the movie for all difficulties in this folder and preserve the original AVI.'],
+['Dumhdurum','Apink','Songs','DDR POP','sm','Script match','mv-bg.mp4','1080p','The script found a dance cover. Compare it with the studio version or keep it if you prefer the choreography.'],
+['Hot Summer','f(x)','Songs 2',"Chewi's K-POP",'ssc','Missing video','Still background','No video','StepMania uses the .ssc file here. Keep the still image available while adding a movie for gameplay.'],
+['Love Alone','miss A','Songs','Kpop 2016','sm','Needs attention','Love Alone banner.avi','Banner','The only movie is also named as the banner. StepMania may play it automatically. Add a separate gameplay movie and keep the banner.'],
+['DUMHDURUM','Apink','Songs 2','VIRTUAL FANTASY','sm','Pack video','bga.mp4','720p','This is a separate song folder. Choosing a movie here leaves the DDR POP copy alone.'],
+['Ambiguous','GARNiDELiA','Songs','Anime Extravaganza','sm','Missing video','Still background','No video','This game edit is shorter than the full music video. Choose a start point and check the ending.'],
+['Fly Me To The Moon (Climax Mix)','Remix','Songs 2','VIRTUAL FANTASY','sm','Needs attention','Three timed cues','Layered','Multiple cues and layers are present. This song is read-only in the first release so the original timing is preserved.'],
+['Seraphim','Unknown artist','Songs 2','Alice complete step','sm','Needs attention','Two .sm files','Ambiguous','Two .sm files have equal priority. Resolve the active file before choosing a replacement.']
+].map(([title,artist,root,pack,ext,type,current,res,info],i)=>({title,artist,root,pack,ext,type,current,res,info,i,path:root+' / '+pack+' / '+title,locked:i>5,limit:[100,113,95,105,127,90,120,117][i]}));
+const decisions=new Map(), picks=new Map(), trims=new Map();
+let chosen=0,root='Both',pos=15;
+function time(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')}
+function versions(s){return [
+ {label:s.title+' • Studio MV',note:s.artist+' · Artist and title match',quality:'1080p',length:225,color:'gold',tag:'Studio version',cls:'good'},
+ {label:s.title+' • Choreography',note:'Performance video · Check the song edit',quality:'720p',length:213,color:'sea',tag:'Alternate cut',cls:'blue'},
+ {label:'Local file • alternate-cut.mp4',note:'From disk · Check timing manually',quality:'1080p',length:151,color:'violet',tag:'Local video',cls:''}
+]}
+function state(i){return decisions.get(i)?.state||''}
+function candidates(){const q=$('search').value.trim().toLowerCase(),filter=$('filter').value;return songs.filter(s=>(root==='Both'||s.root===root)&&(filter==='All backgrounds'||filter===s.type||(filter==='Reviewed'&&state(s.i)))&&(s.path+' '+s.artist).toLowerCase().includes(q))}
+function render(){
+ const rows=candidates();if(!rows.some(s=>s.i===chosen)){chosen=rows[0]?.i??-1;pos=15}
+ $('total').textContent=rows.length+' of '+songs.length;
+ $('count').textContent=[...decisions.values()].filter(v=>v.state==='Queued').length;
+ $('list').innerHTML=rows.map(s=>'<button data-song="'+s.i+'" class="item '+(s.i===chosen?'on':'')+'" aria-pressed="'+(s.i===chosen)+'"><b>'+s.title+'</b><small>'+s.root+' / '+s.pack+'</small><span class="pill '+(s.type==='Needs attention'?'warm':s.type==='Script match'?'blue':'')+'">'+s.type+'</span>'+(state(s.i)?'<span class="pill good">'+state(s.i)+'</span>':'')+'</button>').join('');
+ $('list').querySelectorAll('button').forEach(b=>b.onclick=()=>{chosen=Number(b.dataset.song);pos=15;render()});
+ if(chosen<0){$('detail').innerHTML='<h2>No songs match</h2><p>Try another filter or reset the demo.</p>';return}
+ detail();
+}
+function frame(color,label,id){return '<div class="frame '+color+'"><i></i><span class="word">'+label+'</span><span id="'+id+'" class="time"></span><span class="sample">SAMPLE FRAME</span></div>'}
+function detail(){
+ const s=songs[chosen], v=versions(s), code=picks.get(chosen)??0,c=v[code],d=decisions.get(chosen), installed=d?.state==='Applied', next=installed?v[d.code]:null;
+ let existing=s.locked||(!installed&&s.type==='Missing video')?'<div class="frame empty">'+(s.locked?'Review manually':'Still image')+'</div>':frame(next?.color??'cold',next?'NEW CUT':s.i===1?'COVER':s.i===3?'BANNER':'ORIGINAL','cur');
+ const active=s.locked&&s.i===7?'Two .sm files':'.'+s.ext+' active';
+ $('detail').innerHTML=`
+ <div class="row between wrap"><h1>${s.title}</h1><span class="pill blue">${active}</span></div>
+ <div class="meta row wrap"><b>${s.artist}</b><span class="sub">${time(s.limit)}</span><span class="sub path">${s.path}</span></div>
+ <div id="note" class="${s.type==='Needs attention'?'warn':''}">${installed?'Simulation complete. Open the review queue to undo this example.':s.info}</div>
+ <div class="comparison">
+ <div class="monitor"><div class="label">Current background <span class="pill">${next?.quality??s.res}</span></div>${existing}<small>${next?.label??s.current}</small></div>
+ <div class="monitor"><div class="label">Proposed background <span class="pill good">${c.quality}</span></div>${frame(c.color,['STUDIO','DANCE','LOCAL'][code],'new')}<small>${c.label}</small></div></div>
+ <div class="strip"><div class="row"><label for="seek">Song time</label><input id="seek" type="range" max="${s.limit}" value="${pos}"><span id="pos"></span>
+ <label for="offset">Video start (s)</label><input id="offset" type="number" min="0" max="${c.length}" step="0.1" value="${trims.get(chosen+'-'+code)??[8.5,1.2,0][code]}"></div></div>
+ <div class="row between wrap"><h2>Compare sources</h2><span class="sub">Sample results · Select a row</span></div>
+ <div id="choices">${v.map((a,j)=>`<button class="choice ${code===j?'on':''}" aria-pressed="${code===j}" data-code="${j}"><span class="radio"></span><span class="desc">${a.label}<small>${a.note} · ${time(a.length)} · ${a.quality}</small></span><span class="pill ${a.cls}">${a.tag}</span></button>`).join('')}</div>
+ <div class="row actions wrap"><div id="status" aria-live="polite"></div><button id="keep">${s.type==='Missing video'?'Keep still image':'Keep current'}</button><button class="primary" id="add">${d?.state==='Queued'?'Update queue':s.type==='Missing video'?'Queue addition':'Queue replacement'}</button></div>`;
+ const sync=()=>{
+  pos=Number($('seek').value);
+  const t=$('offset').valueAsNumber;
+  if(Number.isFinite(t))trims.set(chosen+'-'+code,t);
+  const bad=!$('offset').value||!$('offset').validity.valid||t+s.limit>c.length;
+  $('pos').textContent=time(pos)+' / '+time(s.limit);
+  if($('cur'))$('cur').textContent=time(pos+(installed?d.trim:0));
+  $('new').textContent=Number.isFinite(t)?time(pos+t):'--:--';
+  $('detail').querySelectorAll('.frame').forEach((el,j)=>el.style.setProperty('--sun', (25+((pos+(j?t||0:0))%s.limit)/s.limit*50)+'%'));
+  $('add').disabled=s.locked||installed||bad;
+  $('keep').disabled=installed||s.locked;
+  $('status').textContent=s.locked?'Read-only · Manual review needed':installed?'Applied in the demo. Undo from the queue.':bad?'Choose a valid start with enough footage.':d?.state==='Queued'?'Queued · '+v[d.code].tag+' starting at '+d.trim+' s':d?.state==='Kept'?'Current background kept.':'Demo only · The finished app will preview the video with the local song audio.';
+ };
+ $('seek').oninput=sync;$('offset').oninput=sync;sync();
+ $('choices').querySelectorAll('button').forEach(b=>b.onclick=()=>{picks.set(chosen,Number(b.dataset.code));detail()});
+ $('keep').onclick=()=>{decisions.set(chosen,{state:'Kept'});render()};
+ $('add').onclick=()=>{decisions.set(chosen,{state:'Queued',code,trim:$('offset').valueAsNumber});render()};
+}
+function queue(){
+ const jobs=[...decisions].filter(([i,d])=>d.state!=='Kept'), pending=jobs.filter(([i,d])=>d.state==='Queued').length;
+ $('queueContent').innerHTML=jobs.map(([i,d])=>{
+  const s=songs[i], c=versions(s)[d.code],newfile='mv-selected-'+(i+1)+'.mp4';
+  return `<div class="job"><div class="row between"><strong>${s.title} · ${d.state}</strong><button data-id="${i}">${d.state==='Queued'?'Remove':'Undo'}</button></div><small>${s.path}</small><small>${c.tag} · ${c.quality} · Start at ${d.trim} s</small><small>Back up .${s.ext} and point its background to ${newfile}. Retain the original media.</small></div>`
+ }).join('')||'<p>Pick a sample video and queue it to see the proposed file changes.</p>';
+ $('queueContent').querySelectorAll('button').forEach(b=>b.onclick=()=>{decisions.delete(Number(b.dataset.id));queue();render()});
+ $('summary').textContent=pending+' pending · '+(jobs.length-pending)+' simulated';
+ $('apply').disabled=pending===0;
+}
+$('apply').onclick=()=>{for(const v of decisions.values())if(v.state==='Queued')v.state='Applied';queue();render()};
+$('queue').onclick=()=>{queue();$('drawer').showModal()};
+$('close').onclick=()=>$('drawer').close();
+$('search').oninput=render;$('filter').onchange=render;
+$('roots').querySelectorAll('button').forEach(b=>b.onclick=()=>{root=b.textContent;for(const el of $('roots').children){el.classList.toggle('on',el===b);el.setAttribute('aria-pressed',String(el===b))}render()});
+$('reset').onclick=()=>{decisions.clear();picks.clear();trims.clear();chosen=0;pos=15;$('filter').selectedIndex=0;$('search').value='';$('roots').children[0].click();$('list').scrollTo(0,0)};
+render();
+</script>
+</html>

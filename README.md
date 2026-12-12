@@ -4,7 +4,7 @@ Browse `Songs/` and `Songs 2/` together, compare videos and prepare a silent gam
 
 ## Start on Windows with Ubuntu / WSL2
 
-1. Extract the ZIP into your game folder. Check that `VideoManager/` is beside `Songs/`, with `manager.py` directly inside `VideoManager/`. From a source checkout, copy the full `Utils/VideoManager/` directory into that same location.
+1. Extract the ZIP into your game folder. Check that `VideoManager/` is beside `Songs/`, with `manager.py` directly inside `VideoManager/`.
 2. Use the same Ubuntu environment as your download script. Python 3.10 or later, FFmpeg with libx264, and FFprobe are required. For YouTube, use a recent yt-dlp and Node.js. No pip packages or web framework are required.
 3. Double-click **VideoManager/Start-Video-Manager.cmd**. It uses your default WSL distribution. Keep the console open. If the browser does not start automatically, copy the complete local link from the console into Edge or Chrome.
 4. Close the browser tab and press **Ctrl+C** in the console to stop the server.
@@ -18,7 +18,15 @@ python3 VideoManager/manager.py
 
 For a first look with installation and undo disabled, run `python3 VideoManager/manager.py --read-only`. Search, trim, preview and **Save MP4** still work. The app reads both physical roots even if the second root is not enabled in the game. The game must already be configured to load your additional songs.
 
-On Linux, run `python3 Utils/VideoManager/manager.py --game "/path/to/StepMania"` from the source checkout. Use `--no-browser` to print the link without trying to open a browser.
+## Run from a source checkout
+
+Open a terminal at the root of this repository. Pass the folder containing your song packs to the app. The game source tree is optional.
+
+```bash
+python3 manager.py --game "/path/to/StepMania" --read-only
+```
+
+Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to print the link without opening a browser. For a Windows game folder, use its WSL path, such as `/mnt/d/Games/StepMania`.
 
 ## Review a song
 
@@ -53,4 +61,16 @@ The server listens only on 127.0.0.1 with a random session URL. Keep that link p
 
 The launcher prints its cache path, normally `~/.cache/stepmania-video/<game ID>/` in WSL. The SQLite index and thumbnails persist. At startup the app removes media scratch files older than seven days or beyond a 3 GiB budget. During editing, allow room for the source, a preview and the rendered file. You can clear the printed cache directory after stopping the app. Backups are separate from this cache.
 
-From the VideoManager directory, run `python3 -B -m unittest discover -s tests -v`. Tests use disposable folders and generated media, with no live YouTube requests.
+Run the unit tests from the project directory with `python3 -B -m unittest discover -s tests -v`. They use disposable folders and generated media.
+
+## Develop and package
+
+The application starts in `manager.py`. The song scanner and chart parser are in `catalog.py`. The media pipeline is in `media.py`, and `install.py` handles backups, installation and undo. The browser interface is in `web/`.
+
+From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. No game assets, saved data or development materials go into the ZIP.
+
+Use `python3 tools/browser_smoke.py` for the optional packaged browser test. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
+
+### Project references
+
+The repository includes [the library](docs/screenshots/library.png) and [the editor](docs/screenshots/editor.png) as captured in the first release. The [initial plan](docs/design/plan.md), [interactive mockup](docs/design/mockup.html) and [mockup screenshot](docs/design/mockup.png) describe the earlier design. The [original shell script](legacy/add-mv-backgrounds.sh) documents the existing pack logs and movie names. The app never runs that script.
