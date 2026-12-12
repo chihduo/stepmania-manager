@@ -229,6 +229,26 @@ class Library(unittest.TestCase):
                 app.command("quality", dict(data, url="https://example.com/video"))
             self.assertEqual(run.call_count, 3)
 
+    def test_footing_persists_outside_game_even_in_read_only_mode(self):
+        before = snapshot(self.game)
+        app = manager.Manager(self.game, self.cache, True)
+        with app.scan_lock:
+            self.assertEqual(app.list_songs()["footing"], manager.DEFAULT_FOOTING)
+        moves = dict(swing="allow", crossed="exclude", bracket="allow")
+        chosen = dict(style="Alternating", moves=moves)
+        self.assertEqual(app.command("footing", chosen), chosen)
+        for bad in (None, {}, dict(chosen, style="Other"), dict(chosen, moves=[]),
+                    dict(chosen, moves=dict(moves, swing="invalid")),
+                    dict(chosen, moves=dict(moves, bracket="default"))):
+            with self.assertRaisesRegex(ValueError, "Footnotes"):
+                app.command("footing", bad)
+        reopened = manager.Manager(self.game, self.cache, True)
+        with reopened.scan_lock:
+            self.assertEqual(reopened.list_songs()["footing"], chosen)
+            (self.cache / "footing.json").write_text("{")
+            self.assertEqual(reopened.list_songs()["footing"], manager.DEFAULT_FOOTING)
+        self.assertEqual(snapshot(self.game), before)
+
     def test_read_only_and_http(self):
         app = manager.Manager(self.game, self.cache, True)
         with app.scan_lock:

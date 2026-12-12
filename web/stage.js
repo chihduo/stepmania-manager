@@ -74,9 +74,14 @@ export class Stage {
         const z = p[a+2]*w + p[b+2]*u + p[c+2]*v;
         if (z <= this.depth[i]) continue;
         this.depth[i] = z;
-        for (let j = 3; j <= 5; j++)
-          data[4*i+j-3] = p[a+j]*w + p[b+j]*u + p[c+j]*v;
-        data[4*i+3] = 255*alpha;
+        // Shadows are drawn last. Keep the pad beneath them visible.
+        const blend = alpha < 1 && data[4*i+3] === 255;
+        for (let j = 3; j <= 5; j++) {
+          const pixel = 4*i+j-3;
+          const color = p[a+j]*w + p[b+j]*u + p[c+j]*v;
+          data[pixel] = blend ? color*alpha + data[pixel]*(1-alpha) : color;
+        }
+        data[4*i+3] = blend ? 255 : 255*alpha;
       }
     }
   }

@@ -135,15 +135,55 @@ async function testVideoSearch() {
   await evaluate("checks[6]({height:720}); restoreFetch()");
 }
 
+const planned = "!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0";
+
+async function testFooting() {
+  assert.equal(await evaluate("$('footingStyle').value"), "Minimal effort");
+  assert.equal(await evaluate("$('footingStyle').options.length"), 4);
+  await clickButton("movePrefs");
+  assert.ok(await evaluate("$('moveDialog').open && !$('swing').disabled && $('bracket').value==='exclude'"));
+  await evaluate("$('bracket').value='allow'");
+  await clickButton("cancelMoves");
+  await clickButton("movePrefs");
+  assert.equal(await evaluate("$('bracket').value"), "exclude");
+  await evaluate("$('swing').value='exclude'; $('crossed').value='allow'; $('bracket').value='allow'");
+  await clickButton("applyMoves");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('chartAudio').paused && Math.abs($('chartAudio').currentTime-2.05)<.02"));
+  await clickButton("movePrefs");
+  assert.deepEqual(await evaluate("[$('swing').value, $('crossed').value, $('bracket').value]"), ["exclude", "allow", "allow"]);
+  await clickButton("restoreMoves");
+  await clickButton("applyMoves");
+  await waitFor(planned);
+  assert.deepEqual(await evaluate("footing.moves"), {swing:"default", crossed:"default", bracket:"exclude"});
+}
+
+async function testMoveConflict() {
+  await evaluate("$('chartChoice').selectedIndex=3; $('chartChoice').dispatchEvent(new Event('change'))");
+  await waitFor(planned + " && !$('footingNotice').hidden");
+  assert.ok(await evaluate("$('footingNote').textContent.includes('beat 5') && $('footingNote').textContent.includes('two panels')"));
+  await clickButton("showBeat");
+  assert.ok(await evaluate("$('beatInfo').textContent.startsWith('Beat 5.0 ')"));
+  const atBeat = await evaluate("$('chartSeek').value");
+  await clickButton("allowMoves");
+  await waitFor(planned + " && !$('savedMoves').hidden && $('allowMoves').hidden");
+  assert.equal(await evaluate("$('chartSeek').value"), atBeat);
+  assert.equal(await evaluate("footing.moves.bracket"), "exclude");
+  await clickButton("savedMoves");
+  await waitFor(planned + " && !$('allowMoves').hidden");
+  await clickButton("allowMoves");
+  await waitFor(planned);
+}
+
 async function testChartPreview() {
   const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
   const before = await evaluate(state);
   await evaluate("$('playSong').click()");
   await clickButton("chartTab");
   assert.ok(await evaluate("$('chartTab').getAttribute('aria-pressed')==='true' && $('videoPanel').hidden"));
-  await waitFor("!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0");
+  await waitFor(planned);
   assert.ok(await evaluate("audio.paused && video.paused && $('videoPanel').hidden"));
-  assert.equal(await evaluate("$('chartChoice').options.length"), 3);
+  assert.equal(await evaluate("$('chartChoice').options.length"), 4);
   assert.ok(await evaluate("$('chartChoice').selectedOptions[0].text.includes('Dance Single · Easy 3')"));
   // First playable step at beat 3, 120 BPM and +0.25 offset. Allow one second of lead-in.
   assert.ok(await evaluate("Math.abs($('chartAudio').currentTime-.25)<.02"));
@@ -152,18 +192,26 @@ async function testChartPreview() {
   await evaluate("$('chartSeek').value=2.05;$('chartSeek').dispatchEvent(new Event('input'))");
   await waitFor("!$('chartAudio').seeking && $('dancer').toDataURL()!==poseImage && $('notes').toDataURL()!==noteImage");
   assert.ok(await evaluate("$('beatInfo').textContent.includes('Beat 4.6') && $('chartAudio').paused"));
+  await testFooting();
   await evaluate("$('chartRate').value='0.5'; $('chartRate').dispatchEvent(new Event('change')); $('chartPlay').click()");
   await waitFor("!$('chartAudio').paused && $('chartAudio').currentTime>2.25");
   assert.ok(await evaluate("$('chartAudio').playbackRate===.5 && Math.abs($('chartSeek').valueAsNumber-$('chartAudio').currentTime)<.1"));
+  await evaluate("for(const value of ['Natural','Free style','Alternating']) {" +
+    "$('footingStyle').value=value; $('footingStyle').dispatchEvent(new Event('change'));}");
+  await waitFor(planned);
+  assert.ok(await evaluate("!$('chartAudio').paused && $('chartAudio').currentTime>2.25 && $('chartAudio').playbackRate===.5"));
   await evaluate("$('chartPlay').click(); $('firstStep').click()");
   await waitFor("$('chartAudio').paused && Math.abs($('chartSeek').valueAsNumber-.25)<.02");
   await evaluate("$('chartChoice').selectedIndex=1; $('chartChoice').dispatchEvent(new Event('change'))");
-  await waitFor("!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0");
+  await waitFor(planned);
   assert.ok(await evaluate("$('beatInfo').textContent.includes('140 BPM') && $('chartInfo').textContent==='8 notes'"));
+  await clickButton("movePrefs");
+  assert.ok(await evaluate("$('swing').disabled && $('crossed').disabled && !$('bracket').disabled"));
+  await clickButton("cancelMoves");
   await evaluate("$('chartPlay').click()");
   await waitFor("!$('chartAudio').paused");
   await evaluate("$('chartChoice').selectedIndex=2; $('chartChoice').dispatchEvent(new Event('change'))");
-  await waitFor("!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0");
+  await waitFor(planned);
   assert.ok(await evaluate("$('chartMessage').textContent.includes('silently') && $('where').textContent.endsWith('Inactive.sm')"));
   assert.ok(await evaluate("!$('chartAudio').hasAttribute('src') && $('chartInfo').textContent==='7 notes'"));
   // Beat 1 starts at .75, hits at 1.25, and ends at 1.50. Beat 2 warps to 3.
@@ -173,6 +221,7 @@ async function testChartPreview() {
   }
   await evaluate("$('chartPlay').click()");
   await waitFor("$('chartSeek').valueAsNumber>2.35");
+  await testMoveConflict();
   await clickButton("videoTab");
   assert.ok(await evaluate("$('where').textContent.endsWith('Song.ssc')"));
   assert.ok(await evaluate("$('chartAudio').paused && !$('chartAudio').hasAttribute('src') && $('chartPanel').hidden"));
@@ -195,8 +244,10 @@ async function testPreviewFallback() {
   await evaluate("$('query').value='test song'; filter(); document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy");
   await clickButton("chartTab");
-  await waitFor("!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0");
+  await waitFor(planned);
   assert.ok(await evaluate("$('dancer').getContext('2d') && $('dancer').toDataURL().length>10000"));
+  assert.equal(await evaluate("$('footingStyle').value"), "Alternating");
+  assert.ok(await evaluate("!edit.allowedMoves.size && footing.moves.bracket==='exclude' && !$('footingError').textContent"));
   await clickButton("videoTab");
   assert.ok(await evaluate("!$('videoPanel').hidden && $('chartPanel').hidden"));
 }

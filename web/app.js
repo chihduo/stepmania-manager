@@ -25,6 +25,7 @@ async function request(action, data) {
 }
 
 let songs = [], rows = [], readonly = true;
+let footing;
 let root = "", pack = "", kind = "", scanning = false;
 const sort = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
 const grid = $("grid"), viewport = $("viewport");
@@ -174,6 +175,7 @@ async function scan(rescan) {
       if (!result.scanning) {
         songs = result.songs;
         readonly = result.readonly;
+        footing ??= result.footing;
         $("warnings").hidden = !result.errors.length;
         $("warnings").textContent = result.errors.slice(0, 3).join("\n");
         filter();
@@ -251,7 +253,8 @@ function sourceButton(image, title, desc, load) {
   return button;
 }
 function openEditor(song) {
-  edit = {song, detail:{}, source:null, cut:null, busy:false, playing:false, syncLocal:true};
+  edit = {song, detail:{}, source:null, cut:null, busy:false, playing:false, syncLocal:true,
+    allowedMoves:new Set()};
   $("songName").textContent = [song.title, song.artist].filter(Boolean).join("  ·  ");
   $("where").textContent = song.path + " / " + song.chart;
   $("terms").value = [song.artist, song.title, song.subtitle, "MV"].filter(Boolean).join(" ");

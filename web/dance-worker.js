@@ -8,9 +8,9 @@ onmessage = ({data}) => {
     if (data.chart) {
       const {chart} = data;
       const timing = chartTiming(chart.points);
-      Footnotes.prepare(chart, timing.seconds, timing.beat);
-      stage = new Stage(Footnotes.geometry(), chart.layout.endsWith("double"));
-      postMessage({ready:true});
+      const plan = Footnotes.prepare(chart, timing.seconds, timing.beat, data.footing);
+      if (plan.ready) stage = new Stage(Footnotes.geometry(), chart.layout.endsWith("double"));
+      postMessage({plan});
       return;
     }
     const [transforms, coaching, warning] = Footnotes.sample(data.second);

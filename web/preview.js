@@ -3,7 +3,70 @@ function createChartPreview() {
   const music = $("chartAudio"), seek = $("chartSeek"), rate = $("chartRate");
   const canvas = $("dancer");
   const initialView = {azimuth:0, elevation:Math.PI/4, zoom:1};
-  let current = null;
+  const style = $("footingStyle"), moveDialog = $("moveDialog");
+  const moveKeys = ["swing", "crossed", "bracket"];
+  let current = null, saving = Promise.resolve();
+  const readMoves = () => Object.fromEntries(moveKeys.map(key => [key, $(key).value]));
+  // A launcher still running the previous server can lack saved preferences.
+  footing ??= {style:style.value, moves:readMoves()};
+  style.value = footing.style;
+
+  function changeFooting(moves) {
+    const next = {style:style.value, moves};
+    footing = next;
+    // Plan immediately. Serialize writes so quick switches persist in order.
+    saving = saving.then(() => request("footing", next)).then(() => {
+      $("footingError").textContent = "";
+    }, error => {
+      $("footingError").textContent = "Using these choices for this session. Could not save preferences. " + error.message;
+    });
+    prepareDancer(current);
+  }
+  style.onchange = () => changeFooting(footing.moves);
+  $("movePrefs").onclick = () => {
+    const pump = current.chart.layout.startsWith("pump");
+    $("styleHint").textContent = style.value + " · " + style.selectedOptions[0].title;
+    $("pumpHint").hidden = !pump;
+    $("swing").disabled = $("crossed").disabled = pump;
+    for (const key of moveKeys) $(key).value = footing.moves[key];
+    moveDialog.showModal();
+  };
+  $("cancelMoves").onclick = () => moveDialog.close();
+  $("moveForm").onsubmit = event => {
+    event.preventDefault();
+    moveDialog.close();
+    edit.allowedMoves.clear();
+    changeFooting(readMoves());
+  };
+
+  function showMoves(conflict) {
+    const notice = $("footingNotice");
+    notice.hidden = !conflict && !edit.allowedMoves.size;
+    if (notice.hidden) return;
+    notice.classList.toggle("blocked", !!conflict);
+    $("showBeat").hidden = $("allowMoves").hidden = !conflict;
+    $("savedMoves").hidden = !edit.allowedMoves.size;
+    const names = keys => keys.map(key => $(key + "Name").textContent).join(", ");
+    if (conflict) {
+      const beat = Number(conflict.beat.toFixed(3));
+      $("footingNote").textContent = "Footing stops at beat " + beat + ". This passage requires " +
+        names(conflict.moves).toLowerCase() + ".";
+    } else {
+      $("footingNote").textContent = "Allowed for this song · " + names([...edit.allowedMoves]);
+    }
+  }
+  $("showBeat").onclick = () => {
+    if (current.playing) $("chartPlay").click();
+    setPosition(current.timing.seconds(current.conflict.beat));
+  };
+  $("allowMoves").onclick = () => {
+    for (const key of current.conflict.moves) edit.allowedMoves.add(key);
+    prepareDancer(current);
+  };
+  $("savedMoves").onclick = () => {
+    edit.allowedMoves.clear();
+    prepareDancer(current);
+  };
 
   function stopPreview() {
     if (current) {
@@ -17,7 +80,8 @@ function createChartPreview() {
     // Reset either kind of canvas without creating a context during cleanup.
     canvas.width = canvas.width;
     $("chartInfo").textContent = $("coaching").textContent = "";
-    $("chartStage").hidden = bar.hidden = true;
+    $("chartStage").hidden = bar.hidden = $("footingNotice").hidden = true;
+    style.disabled = $("movePrefs").disabled = true;
   }
 
   function close() {
@@ -42,8 +106,8 @@ function createChartPreview() {
         const layouts = ["dance-single", "dance-double", "pump-single", "pump-double"];
         options.sort((a,b) => layouts.indexOf(a.layout) - layouts.indexOf(b.layout) || Number(a.meter) - Number(b.meter));
         for (const chart of options) {
-          const style = chart.layout.split("-").map(s => s[0].toUpperCase() + s.slice(1)).join(" ");
-          const label = [style, [chart.difficulty, chart.meter].filter(Boolean).join(" "),
+          const layout = chart.layout.split("-").map(s => s[0].toUpperCase() + s.slice(1)).join(" ");
+          const label = [layout, [chart.difficulty, chart.meter].filter(Boolean).join(" "),
             chart.description, files.size > 1 && file].filter(Boolean).join(" · ");
           group.append(new Option(label, chart.key));
         }
@@ -91,7 +155,9 @@ function createChartPreview() {
       }
       p.field.resize();
       setPosition(start ?? p.first);
-      prepareDancer(p, chart);
+      p.chart = chart;
+      style.disabled = $("movePrefs").disabled = false;
+      prepareDancer(p);
     } catch (error) {
       if (current === p) {
         stopPreview();
@@ -117,23 +183,40 @@ function createChartPreview() {
     };
   }
 
-  function prepareDancer(p, chart) {
+  // Only replace the planner. Audio, note field, camera and position stay live.
+  function prepareDancer(p) {
+    const {chart} = p;
+    p.worker?.terminate();
+    p.worker = null;
+    p.ready = p.pending = false;
+    p.dirty = true;
+    p.conflict = null;
+    canvas.width = canvas.width;
+    $("coaching").textContent = $("fastSteps").textContent = "";
     $("danceStatus").textContent = "Planning Footnotes steps…";
+    showMoves(null);
+    let worker = null;
     const fail = message => {
-      if (current !== p) return;
-      p.worker?.terminate();
+      if (current !== p || worker !== p.worker) return;
+      worker?.terminate();
+      p.worker = null;
       p.ready = false;
       $("danceStatus").textContent = message + " The chart is still available.";
     };
     try {
       const draw = frameRenderer();
-      const worker = p.worker = new Worker("dance-worker.js", {type:"module"});
+      worker = p.worker = new Worker("dance-worker.js", {type:"module"});
       worker.onerror = () => fail("Could not load the Footnotes dancer.");
       worker.onmessage = ({data}) => {
-        if (current !== p) return data.frame?.close();
+        if (current !== p || worker !== p.worker) return data.frame?.close();
         if (data.error) return fail(data.error);
-        if (data.ready) {
+        if (data.plan) {
+          const {ready, conflict, fastSteps} = data.plan;
+          p.conflict = conflict;
+          showMoves(conflict);
+          if (!ready) return fail("The first step requires an excluded move.");
           p.ready = true;
+          if (!conflict) $("fastSteps").textContent = fastSteps === 1 ? "1 fast step" : pretty(fastSteps) + " fast steps";
         } else {
           p.pending = false;
           $("danceStatus").textContent = "";
@@ -150,8 +233,10 @@ function createChartPreview() {
         if (p.dirty) sample(p);
       };
       // Speed is a review control. Show the same planned footwork in slow motion.
-      worker.postMessage({chart:{layout:chart.layout, notes:chart.notes, points:chart.points,
-        end:p.duration, rate:1}});
+      const moves = {...footing.moves};
+      for (const key of edit.allowedMoves) moves[key] = "allow";
+      worker.postMessage({footing:{style:footing.style, moves},
+        chart:{layout:chart.layout, notes:chart.notes, points:chart.points, end:p.duration, rate:1}});
     } catch (error) { fail(error.message); }
   }
 

@@ -115,8 +115,22 @@
         <option value="1" selected>1×</option>
         <option value="1.25">1.25×</option>
       </select></label>
+      <label>Footing <select id="footingStyle" disabled>
+        <option title="Favor short, low-speed steps while facing the screen.">Minimal effort</option>
+        <option title="Use Minimal effort and allow turns on Dance Single to reduce fast steps.">Free style</option>
+        <option title="Alternate more often and give less weight to distance.">Natural</option>
+        <option title="Favor alternating feet even in slow passages.">Alternating</option>
+      </select></label>
+      <button type="button" id="movePrefs" aria-haspopup="dialog" disabled>Move preferences</button>
     </div>
     <div id="chartMessage" role="status"></div>
+    <div id="footingError" role="alert"></div>
+    <div id="footingNotice" hidden>
+      <span id="footingNote" role="status"></span>
+      <button id="showBeat">Show affected beat</button>
+      <button id="allowMoves">Allow for this song</button>
+      <button id="savedMoves">Use saved moves</button>
+    </div>
     <div id="chartStage" hidden>
       <div id="lanes">
         <canvas id="notes" aria-label="Scrolling steps and hold notes"></canvas>
@@ -126,6 +140,7 @@
         <canvas id="dancer" title="Drag to rotate · Scroll to zoom" aria-label="Footnotes 3D dance preview. Drag to rotate and scroll to zoom."></canvas>
         <div class="studioTop">
           <strong>Footnotes</strong>
+          <span id="fastSteps" title="Steps above the bot’s speed limit at 1×"></span>
           <button id="resetView">Reset view</button>
         </div>
         <div id="danceStatus" role="status"></div>
@@ -140,5 +155,44 @@
       <span id="chartClock"></span>
     </div>
   </section>
+</dialog>
+<dialog id="moveDialog" aria-labelledby="moveTitle">
+  <form id="moveForm">
+    <h2 id="moveTitle">Move preferences</h2>
+    <p id="styleHint"></p>
+    <p id="pumpHint" hidden>Pump uses only the two-panel setting. The other moves apply to Dance.</p>
+    <label>
+      <span><strong id="swingName">Side-to-side swing</strong>
+        <small>Keep one foot on Up or Down while the other travels between Left and Right.</small></span>
+      <select id="swing" aria-labelledby="swingName">
+        <option value="default">Style default</option>
+        <option value="allow">Allow</option>
+        <option value="exclude">Exclude</option>
+      </select>
+    </label>
+    <label>
+      <span><strong id="crossedName">Crossed feet on Left and Right</strong>
+        <small>Face the screen with the left foot on Right and the right foot on Left.</small></span>
+      <select id="crossed" aria-labelledby="crossedName">
+        <option value="default">Style default</option>
+        <option value="allow">Allow</option>
+        <option value="exclude">Exclude</option>
+      </select>
+    </label>
+    <label>
+      <span><strong id="bracketName">Two panels with one foot</strong>
+        <small>Press two nearby panels at once with the heel and toe of one shoe.</small></span>
+      <select id="bracket" aria-labelledby="bracketName">
+        <option value="exclude">Exclude (default)</option>
+        <option value="allow">Allow</option>
+      </select>
+    </label>
+    <p>Style default avoids a move when routes tie on fast steps. Apply saves your choices across songs.</p>
+    <div class="row">
+      <button type="reset" id="restoreMoves">Restore defaults</button>
+      <button type="button" id="cancelMoves">Cancel</button>
+      <button type="submit" id="applyMoves" class="primary">Apply</button>
+    </div>
+  </form>
 </dialog>
 </html>

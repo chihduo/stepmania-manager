@@ -51,12 +51,27 @@ Click a song thumbnail and choose **Charts & dance**. Select a chart and difficu
 
 - Drag the timeline to inspect any passage, even while paused. **First step** jumps to one second before the first playable note when possible. Drag all the way left to hear the intro.
 - Change **Speed** from 0.5× to 1.25× to study the same footwork at different speeds. Changing the chart keeps your place in the song.
-- Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right.
+- Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right. A small shadow under each raised shoe fades away as the foot lands.
 - Choose **Video editor** to resume editing. Switching views pauses playback. The preview has its own timeline and leaves your video, trim points and editor song position alone.
 
 The preview reads Dance Single, Dance Double, Pump Single and Pump Double charts in SM and SSC files, including alternate files in the same folder. It uses the chart offset, BPM changes, stops, delays, warps and fake regions. Arrows scroll at a constant speed. Visual modifiers, keysound playback and legacy negative BPM tricks are outside this preview.
 
 Footnotes plans the steps when you select a chart. You can review the arrows during planning. If the bot cannot plan a route, the chart stays available. Missing local music gives a silent preview. Footnotes shows one suggested way to play a chart and may flag moves that exceed its speed limit.
+
+### Choose the dancer’s footing
+
+In **Charts & dance**, change **Footing** while playing or paused. The new plan picks up at the current position and keeps your camera angle. The fast step count uses the original song speed, so slowing down playback lets you study the same steps.
+
+| Footing | How the dancer moves |
+| --- | --- |
+| Minimal effort (default) | Favors short, low-speed steps while facing the screen. |
+| Free style | Adds turns on Dance Single when they can reduce fast steps. |
+| Natural | Alternates feet more often and gives less weight to travel distance. |
+| Alternating | Favors switching feet even in slow passages. |
+
+Open **Move preferences** to control side-to-side swings and crossed feet on Dance charts. **Style default** avoids the move when routes tie on fast steps. **Allow** leaves the choice to the style. **Exclude** rules the move out. **Two panels with one foot** applies to Dance and Pump. This version follows Footnotes and excludes these heel-and-toe presses by default. Select **Allow** for the previous behavior.
+
+**Apply** saves move preferences. Style changes save immediately. **Restore defaults** resets the three move choices when you apply. If an excluded move is required, the preview identifies the first affected beat. The music and arrows can continue. Choose **Show affected beat** to pause there or **Allow for this song** to make an exception across difficulties until you close the song. **Use saved moves** clears the exception early.
 
 ## Listen to the local song
 
@@ -89,7 +104,7 @@ Installation is limited to a single unambiguous SM or SSC chart file with resolv
 
 The server listens only on 127.0.0.1 with a random session URL. Keep that link private. Online searches send your query to YouTube via yt-dlp. Local file selection sends the file to the local server. The app never reads profile statistics or sends them anywhere.
 
-The launcher prints its cache path, normally `~/.cache/stepmania-video/<game ID>/` in WSL. The SQLite index and thumbnails persist. At startup the app removes media scratch files older than seven days or beyond a 3 GiB budget. During editing, allow room for the source, a preview and the rendered file. You can clear the printed cache directory after stopping the app. Backups are separate from this cache.
+The launcher prints its cache path, normally `~/.cache/stepmania-video/<game ID>/` in WSL. The SQLite index, thumbnails and footing preferences in `footing.json` persist. Clearing the cache resets your footing choices. At startup the app removes media scratch files older than seven days or beyond a 3 GiB budget. During editing, allow room for the source, a preview and the rendered file. You can clear the printed cache directory after stopping the app. Backups are separate from this cache.
 
 Run the unit tests from the project directory with `python3 -B -m unittest discover -s tests -v`. They use disposable folders and generated media.
 
@@ -103,15 +118,18 @@ Use `python3 tools/browser_smoke.py` for the optional packaged browser test. It 
 
 ### Footnotes integration
 
-[See the chart and dance preview](docs/screenshots/charts.png). The browser worker plans the default Minimal effort route and renders the indexed meshes off the main thread. The server delivers one editor script and one on-demand worker module. Both use the timing conversions in web/timing.js. The editor switches panels before initializing the chart renderer. If the browser declines the bitmap renderer, a 2D canvas displays the same Footnotes frames.
+See the [chart and dance preview](docs/screenshots/charts.png) and [move preferences](docs/screenshots/moves.png). The browser runs one worker per footing plan. It uses the same timing conversions as the note field. A new plan replaces the previous worker without restarting audio. If the browser declines the bitmap renderer, a 2D canvas displays the same frames.
 
-The bundled dancer comes from [StepMania’s Footnotes runtime](https://github.com/chihduo/stepmania/tree/599108fe90bc83d7490349ef02399f793c54b3e9/Utils/Footnotes) with [Footnotes revision 21da50c](https://github.com/chihduo/footnotes/tree/21da50c7e05e605a2b10ecdcb7aabae2b4c29433) and Three.js 0.187.0. The head and hands use the CC0 MakeHuman base mesh. License notices are in web/footnotes/.
+The adapter in tools/footnotes/ derives from [StepMania’s Footnotes runtime](https://github.com/chihduo/stepmania/tree/599108fe90bc83d7490349ef02399f793c54b3e9/Utils/Footnotes). The bundle uses [Footnotes db54eab](https://github.com/chihduo/footnotes/tree/db54eab12493911fcbd6cf46310afea8ea8dba65) and Three.js 0.187.0. The head and hands use the CC0 MakeHuman base mesh. License notices are in web/footnotes/.
 
-To refresh the bundle, copy Data/Footnotes/dancer.js and the matching license files from the game into web/footnotes/. Append the ES module export shown below to the copy. The module keeps the game adapter’s globals isolated inside the worker.
+The checked-in worker runs offline. To regenerate it, use Node.js 22.12 or later and a Footnotes checkout at the revision above with its dependencies installed by `npm ci`. Run these commands from the manager repository.
 
-~~~js
-export { Footnotes };
+~~~sh
+node tools/footnotes/build.mjs /path/to/stepmania-dance-bot
+node --test tests/footnotes.test.mjs
 ~~~
+
+The tests cover planner styles, excluded moves, ground contact and shadow rendering. Check the adjacent licenses when updating upstream dependencies.
 
 ### Project references
 

@@ -25,6 +25,21 @@ WEB = Path(__file__).resolve().parent / "web"
 # response, and only send the large Footnotes runtime when a chart needs it.
 EDITOR_SCRIPTS = ("app.js", "timing.js", "field.js", "preview.js")
 WORKER_SCRIPTS = ("timing.js", "stage.js", "footnotes/dancer.js", "dance-worker.js")
+DEFAULT_FOOTING = {
+    "style": "Minimal effort",
+    "moves": {"swing": "default", "crossed": "default", "bracket": "exclude"},
+}
+
+
+def validate_footing(data):
+    styles = ("Minimal effort", "Free style", "Natural", "Alternating")
+    choices = ("default", "allow", "exclude")
+    moves = data.get("moves") if isinstance(data, dict) else None
+    if (not isinstance(moves, dict) or data.get("style") not in styles
+            or moves.get("swing") not in choices or moves.get("crossed") not in choices
+            or moves.get("bracket") not in ("allow", "exclude")):
+        raise ValueError("Choose a supported Footnotes style and move preferences.")
+    return {"style": data["style"], "moves": {key: moves[key] for key in DEFAULT_FOOTING["moves"]}}
 
 
 def browser_script(files):
@@ -55,6 +70,7 @@ class Manager:
         self.catalog = Catalog(game, cache)
         self.media = Media(cache)
         self.readonly = readonly
+        self.footing_file = cache / "footing.json"
         self.clips = {}
         self.scan_lock = threading.Lock()
         self.start_scan()
@@ -75,6 +91,10 @@ class Manager:
         info["readonly"] = self.readonly
         if not info["scanning"]:
             info["songs"] = list(self.catalog.items.values())
+            try:
+                info["footing"] = validate_footing(json.loads(self.footing_file.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                info["footing"] = DEFAULT_FOOTING
         return info
 
     def song(self, key):
@@ -109,6 +129,15 @@ class Manager:
         if action == "rescan":
             self.start_scan()
             return {}
+        if action == "footing":
+            # The manager URL changes each launch. Store choices beside the
+            # thumbnail cache, outside the game profiles and song folders.
+            footing = validate_footing(data)
+            with tempfile.TemporaryDirectory(dir=self.media.cache) as tmp:
+                staged = Path(tmp) / "footing.json"
+                staged.write_text(json.dumps(footing), encoding="utf-8")
+                staged.replace(self.footing_file)
+            return footing
         song = self.song(data["song"])
         folder = self.catalog.folder(song)
         if action == "charts":
