@@ -1,0 +1,217 @@
+"""Run from VideoManager with python3 -m unittest discover -s tests."""
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import shutil
+import subprocess
+import threading
+import unittest
+from unittest import mock
+import urllib.error
+import urllib.request
+
+import catalog
+import install
+import manager
+import media
+
+CHART = (b"\xef\xbb\xbf#TITLE:Demo;\r\n#ARTIST:Test;\r\n#MUSIC:track.wav;\r\n"
+         b"#BGCHANGES:;\r\n#NOTEDATA:;\r\n#NOTES:\r\n0000\r\n;\r\n")
+
+
+def snapshot(root):
+    return {str(f.relative_to(root)): hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in root.rglob("*") if f.is_file()}
+
+
+class Library(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.game = Path(tmp.name).resolve() / "Game path"
+        self.cache = self.game.parent / "cache"
+        self.cache.mkdir()
+        self.folder = self.game / "Songs" / "Pack" / "Name ! & 字"
+        self.folder.mkdir(parents=True)
+        self.chart = self.folder / "Dual.ssc"
+        self.chart.write_bytes(CHART)
+        (self.folder / "Inactive.sm").write_bytes(b"#TITLE:Inactive;\n#BGCHANGES:0=other.mp4;")
+        (self.folder / "track.wav").write_bytes(b"sound")
+        self.library = catalog.Catalog(self.game, self.cache)
+
+    def scan(self):
+        self.library.scan()
+        self.assertFalse(self.library.info["errors"])
+        return next(iter(self.library.items.values()))
+
+    def test_paths_and_priority(self):
+        extra = self.game / "Songs 2" / "Pack" / "Other"
+        extra.mkdir(parents=True)
+        (extra / "Two.sm").write_bytes(b"#TITLE:Demo;\n#MUSIC:song.ogg;\n#NOTES:0000;")
+        (self.folder / "BGA.MP4").write_bytes(b"movie")
+        (self.folder / "art.png").write_bytes(b"art")
+        s = self.scan()
+        self.assertEqual(len(self.library.items), 2)
+        self.assertEqual((s["chart"], s["title"], s["thumb"]), ("Dual.ssc", "Demo", "BGA.MP4"))
+        with mock.patch("catalog.describe", side_effect=AssertionError("cache missed")):
+            self.scan()
+        (extra.parent / self.folder.name).mkdir()
+        (extra.parent / self.folder.name / "Two.ssc").write_bytes(CHART)
+        self.assertIn("Both roots", self.scan()["block"])
+
+    def test_banner_and_other_video(self):
+        self.chart.write_bytes(b"#BANNER:Banner.avi;\n" + CHART)
+        (self.folder / "Banner.avi").touch()
+        self.assertEqual(self.scan()["kind"], "Check banner")
+        (self.folder / "mv-bg.mp4").touch()
+        self.chart.write_bytes(CHART.replace(b"BGCHANGES:;", b"BGCHANGES:0.000=mv-bg.mp4=1.000=1=1=0;"))
+        s = self.scan()
+        self.assertEqual((s["kind"],s["thumb"]), ("Script", "mv-bg.mp4"))
+        (self.folder / "mv-bg.mp4").unlink()
+        self.assertEqual(self.scan()["kind"], "Broken link")
+
+    def test_extended_standard_tag_keeps_all_other_bytes(self):
+        cue = (b"0.000=old.avi=1.000=0=0=0=StretchNoLoop====,\r\n"
+               b"99999=-nosongbg-=1.000=0=0=0 // preserve this marker\r\n")
+        body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + cue + b";")
+        self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"old.avi", b"new.mp4"))
+
+    def test_insert_before_steps_and_preserve_encoding(self):
+        body = CHART.replace(b"#BGCHANGES:;\r\n", b"").replace(b"Test", b"\xffTest")
+        self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"#NOTEDATA:",
+                         b"#BGCHANGES:0.000=new.mp4=1.000=1=1=0;\r\n#NOTEDATA:"))
+
+    def test_lone_marker_and_multiple_music_files(self):
+        sentinel = b"99999=-nosongbg-=1.000=0=0=0"
+        raw = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + sentinel + b";")
+        self.assertIn(b"new.mp4=1.000=1=1=0," + sentinel, catalog.patch(raw, "new.mp4"))
+        self.chart.write_bytes(raw + b"#MUSIC:other.ogg;\n")
+        self.assertIn("Several music", self.scan()["block"])
+
+    def test_protect_complex_charts(self):
+        for cue in (b"#BGCHANGES:0=one.mp4,8=two.mp4;", b"#BGCHANGES2:0=top.png;",
+                    b"#FGCHANGES:1=foreground;", b"#BGCHANGES:0=../shared.mp4;",
+                    b"#BGCHANGES:1=video.mp4;", b"#BGCHANGES:0=film.mp4=1.5;",
+                    b"#BGCHANGES:0=film.mp4=1=1=0=1=Custom;",
+                    b"#BGCHANGES:0=film.mp4;\n#BGCHANGES:;"):
+            with self.subTest(cue=cue), self.assertRaises(ValueError):
+                catalog.patch(CHART.replace(b"#BGCHANGES:;", cue), "new.mp4")
+
+    def test_symlinks_and_path_escape(self):
+        (self.folder / "linked.mp4").symlink_to(self.chart)
+        self.assertFalse(self.scan()["movies"])
+        for name in ["linked.mp4", "../name", "/tmp/invalid", r"..\name", "C:file"]:
+            with self.assertRaises(ValueError):
+                catalog.local_file(self.folder, name)
+
+    def test_install_undo_and_backup(self):
+        clip = self.cache / "cut.mp4"
+        clip.write_bytes(b"example")
+        (self.folder / "original.avi").write_bytes(b"movie")
+        old = snapshot(self.folder)
+        song = install.install(self.library, self.scan(), clip, {})
+        self.assertEqual(song["kind"], "Managed")
+        self.assertEqual((self.folder / song["video"]).read_bytes(), clip.read_bytes())
+        self.assertEqual((self.folder / "original.avi").read_bytes(), b"movie")
+        self.assertEqual(install.latest(self.library, song)[0].with_suffix(".bak").read_bytes(), CHART)
+        install.undo(self.library, song)
+        self.assertEqual(snapshot(self.folder), old)
+        self.assertEqual(install.latest(self.library, song), (None, None))
+
+    def test_interrupted_copy(self):
+        song = self.scan()
+        clip = self.cache / "clip.mp4"
+        clip.write_bytes(b"movie")
+        before = snapshot(self.folder)
+        with mock.patch("install.shutil.copyfileobj", side_effect=OSError("out of space")):
+            with self.assertRaises(OSError):
+                install.install(self.library, song, clip, {})
+        self.assertEqual(snapshot(self.folder), before)
+
+    def test_manual_changes_preserved(self):
+        song = self.scan()
+        clip = self.cache / "clip.mp4"
+        clip.write_bytes(b"movie")
+        self.chart.write_bytes(CHART + b"\r\n// edit")
+        with self.assertRaises(ValueError):
+            install.install(self.library, song, clip, {})
+        song = install.install(self.library, self.scan(), clip, {})
+        self.chart.write_bytes(CHART + b"\r\n// another edit")
+        with self.assertRaises(ValueError):
+            install.undo(self.library, song)
+        self.assertTrue((self.folder / song["video"]).is_file())
+
+    def test_changed_managed_movie_preserved(self):
+        clip = self.cache / "clip.mp4"
+        clip.write_bytes(b"original")
+        song = install.install(self.library, self.scan(), clip, {})
+        (self.folder / song["video"]).write_bytes(b"edited externally")
+        before = snapshot(self.folder)
+        with self.assertRaisesRegex(ValueError, "movie changed"):
+            install.undo(self.library, song)
+        self.assertEqual(snapshot(self.folder), before)
+
+    def test_youtube_links_and_results(self):
+        key = "a_bC-123456"
+        for url in ["https://youtu.be/" + key, "https://www.youtube.com/watch?v=" + key + "&t=20s"]:
+            self.assertEqual(media.video_id(url), key)
+        for url in ["file:///tmp/test", "https://youtube.com.example.org/watch?v=" + key, "http://localhost/"]:
+            with self.assertRaises(ValueError):
+                media.video_id(url)
+        lines = [dict(id=key, title="Demo cover"), dict(id="01234567890", title="Test Demo", duration=200)]
+        with mock.patch("media.run", return_value="\n".join(map(json.dumps, lines))):
+            hits = media.search("Test Demo", self.scan())
+        self.assertEqual(hits[0]["title"], "Test Demo")
+        self.assertIn("Check artist", hits[1]["flags"])
+
+    def test_read_only_and_http(self):
+        app = manager.Manager(self.game, self.cache, True)
+        with app.scan_lock:
+            song = next(iter(app.catalog.items.values()))
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            app.command("install", dict(song=song["id"], confirm=True))
+        server = manager.serve(app)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        url = server.origin + server.prefix
+        with urllib.request.urlopen(url + "library") as reply:
+            self.assertEqual(json.load(reply)["count"], 1)
+        for req in [urllib.request.Request(server.origin),
+                    urllib.request.Request(url+"library", headers={"Host":"example.com"}),
+                    urllib.request.Request(url+"rescan", data=b"{}")]:
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(req)
+            self.assertEqual(err.exception.code, 403)
+        key = app.media.register(self.folder / "track.wav")
+        req = urllib.request.Request(url + "media/" + key, headers={"Range": "bytes=1-2"})
+        with urllib.request.urlopen(req) as reply:
+            self.assertEqual((reply.status, reply.read()), (206, b"ou"))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_real_thumbnail_and_cut(self):
+        video = self.folder / "clip.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30",
+                        "-f", "lavfi", "-i", "sine=frequency=500", "-t", "3", "-c:v", "libx264",
+                        "-c:a", "aac", video], check=True)
+        app = media.Media(self.cache)
+        first = app.thumbnail(video)
+        self.assertEqual(first.read_bytes()[:2], b"\xff\xd8")
+        with mock.patch("media.run", side_effect=AssertionError("cache missed")):
+            self.assertEqual(app.thumbnail(video), first)
+        video.touch()
+        self.assertNotEqual(app.thumbnail(video), first)
+        key = app.source(video)["key"]
+        for interval in [(-1, 1), (1, 1), (1, 5), (float("nan"), 2)]:
+            with self.assertRaises(ValueError):
+                media.trim(*interval, 3)
+        data = app.render(key, 0.4, 2.1, True)
+        meta = media.probe(app.resolve(data["clip"]))
+        self.assertAlmostEqual(meta["duration"], 1.7, delta=0.05)
+        self.assertEqual((meta["codec"],meta["pix"],meta["audio"]), ("h264", "yuv420p", False))
+
+
+if __name__ == "__main__":
+    unittest.main()

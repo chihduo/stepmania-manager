@@ -1,0 +1,226 @@
+"""Media inspection, browser proxies, thumbnails and silent StepMania exports."""
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+from urllib.parse import parse_qs, urlsplit
+
+from catalog import digest, suffix, MOVIES
+
+# Do not let a chart, playlist or uploaded file redirect ffmpeg to the network.
+INPUT = ["-protocol_whitelist", "file", "-threads", "2"]
+FF = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_threads", "2"]
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+MAX_FILE = 1024 ** 3
+SLOTS = threading.BoundedSemaphore(3)
+ENCODES = threading.BoundedSemaphore(1)
+LOCKS = [threading.Lock() for _ in range(61)]
+
+
+def run(args, timeout=60):
+    try:
+        result = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL,
+                                timeout=timeout, text=True, errors="replace")
+    except FileNotFoundError as exc:
+        raise ValueError(f"{args[0]} is missing. Install it in the same environment as Python.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"{args[0]} took too long. Try a different source or retry.") from exc
+    if result.returncode:
+        message = result.stderr.strip() or "The file could not be processed."
+        raise ValueError(f"{args[0]} failed. {message[-550:]}")
+    return result.stdout
+
+
+def probe(file):
+    data = json.loads(run(["ffprobe", "-v", "error", *INPUT, "-print_format", "json",
+                           "-show_entries", "stream=codec_name,codec_type,width,height,pix_fmt,duration:format=duration,format_name",
+                           file], timeout=20))
+    streams = data.get("streams", [])
+    video = next((s for s in streams if s["codec_type"] == "video"), {})
+    fmt = data.get("format", {})
+    seconds = float(video.get("duration") or fmt.get("duration") or 0)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Could not determine media length.")
+    return dict(duration=seconds, width=video.get("width"), height=video.get("height"),
+                codec=video.get("codec_name"), pix=video.get("pix_fmt"), format=fmt.get("format_name"),
+                audio=any(s["codec_type"] == "audio" for s in streams))
+
+
+def identity(file):
+    info = file.stat()
+    return digest((str(file), info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+
+
+def video_id(url):
+    parsed = urlsplit(url.strip())
+    if parsed.scheme == "https" and parsed.hostname in ("youtube.com", "www.youtube.com",
+                                                        "m.youtube.com", "music.youtube.com", "youtu.be"):
+        if parsed.hostname == "youtu.be":
+            key = parsed.path.strip("/")
+        elif parsed.path.startswith(("/shorts/", "/embed/", "/live/")):
+            key = parsed.path.split("/")[2]
+        else:
+            key = parse_qs(parsed.query).get("v", [""])[0]
+        if VIDEO_ID.fullmatch(key):
+            return key
+    raise ValueError("Paste a YouTube video link beginning with https://.")
+
+
+def ytdlp():
+    args = ["yt-dlp", "--ignore-config", "--no-playlist", "--no-progress",
+            "--socket-timeout", "15", "--retries", "2"]
+    if shutil.which("node"):
+        args.extend(["--js-runtimes", "node"])
+    return args
+
+
+def search(query, song):
+    if not query.strip() or len(query) > 300:
+        raise ValueError("Enter a search phrase of 1–300 characters.")
+    lines = run([*ytdlp(), "--flat-playlist", "--dump-json", "ytsearch10:" + query], timeout=50)
+    results = []
+    for line in lines.splitlines():
+        item = json.loads(line)
+        key = item.get("id", "")
+        if not VIDEO_ID.fullmatch(key) or item.get("live_status") == "is_live":
+            continue
+        title = item.get("title") or key
+        channel = item.get("channel") or item.get("uploader") or ""
+        found = (title + " " + channel).casefold()
+        flags = []
+        score = 0
+        for field, weight in (("title", 4), ("artist", 3)):
+            term = song[field].casefold()
+            if term and term in found:
+                score += weight
+            elif term:
+                flags.append("Check " + field)
+        if re.search(r"\b(cover|lyrics?|live|remix|practice|reaction|karaoke)\b", title, re.I):
+            flags.append("Alternate version")
+            score -= 2
+        results.append(dict(id=key, title=title, channel=channel, duration=item.get("duration"),
+                            flags=flags, score=score))
+    return sorted(results, key=lambda item: -item["score"])
+
+
+def trim(start, end, duration):
+    start, end = float(start), float(end)
+    if not 0 <= start < end <= duration + 0.001 or end - start < 0.1 - 1e-8:
+        raise ValueError("Select at least 0.1 seconds inside the source video.")
+    return start, min(end, duration)
+
+
+def scale(height):
+    return (f"scale=w='min(iw,{height * 16 // 9})':h='min(ih,{height})':"
+            "force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1")
+
+
+class Media:
+    def __init__(self, cache):
+        self.cache = cache
+        self.files = {}
+
+    def register(self, file):
+        key = identity(file)
+        self.files[key] = file
+        return key
+
+    def resolve(self, key):
+        file = self.files.get(key)
+        if not file or not file.is_file() or file.resolve() != file or identity(file) != key:
+            raise ValueError("Media changed or expired. Select it again.")
+        return file
+
+    def cached(self, name, make):
+        target = self.cache / name
+        with LOCKS[hash(name) % len(LOCKS)]:
+            if not target.exists():
+                with tempfile.TemporaryDirectory(dir=self.cache) as private:
+                    temp = Path(private) / name
+                    make(temp)
+                    if not temp.is_file() or not temp.stat().st_size:
+                        raise ValueError("The media tool returned an empty file.")
+                    os.replace(temp, target)
+        return target
+
+    def thumbnail(self, file):
+        def create(out):
+            with SLOTS:
+                # Skip title fades. Very short clips and stills get the first frame.
+                positions = [8, 0] if suffix(file.name) in MOVIES else [0]
+                for second in positions:
+                    try:
+                        seek = ["-ss", str(second)] if second else []
+                        run([*FF, *INPUT, *seek, "-i", file, "-an", "-frames:v", "1",
+                             "-vf", scale(270), "-q:v", "4", "-threads", "1", out], timeout=18)
+                        if out.exists() and out.stat().st_size:
+                            break
+                    except ValueError:
+                        if not second:
+                            raise
+        return self.cached("thumb-" + identity(file) + ".jpg", create)
+
+    def music(self, file):
+        with SLOTS:
+            meta = probe(file)
+        if not meta["audio"]:
+            raise ValueError("No audio found in the chart's music file.")
+        def create(out):
+            with SLOTS:
+                run([*FF, *INPUT, "-i", file, "-vn", "-map", "0:a:0", "-b:a", "160k", out], timeout=180)
+        proxy = file if suffix(file.name) == ".mp3" else self.cached("song-" + identity(file) + ".mp3", create)
+        return {"duration": meta["duration"], "audio": self.register(proxy)}
+
+    def source(self, file):
+        with SLOTS:
+            meta = probe(file)
+        if not meta["width"]:
+            raise ValueError("No video stream in the selected file.")
+        key = self.register(file)
+        def create(out):
+            with SLOTS:
+                run([*FF, *INPUT, "-i", file, "-an", "-map", "0:v:0", "-vf", scale(540),
+                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "3",
+                     "-preset", "ultrafast", "-crf", "24", "-movflags", "+faststart", out], timeout=600)
+        if not (meta["codec"] == "h264" and meta["pix"] == "yuv420p" and "mp4" in meta["format"]):
+            file = self.cached("preview-" + key + ".mp4", create)
+        return {**meta, "key": key, "preview": self.register(file)}
+
+    def download(self, key):
+        if not VIDEO_ID.fullmatch(key):
+            raise ValueError("Invalid YouTube video ID.")
+        def create(out):
+            with SLOTS:
+                run([*ytdlp(), "--max-filesize", str(MAX_FILE),
+                     "-f", "bv[height<=1080]/b[height<=1080]", "-o", str(out),
+                     "https://www.youtube.com/watch?v=" + key], timeout=600)
+        return self.cached("youtube-" + key + ".video", create)
+
+    def render(self, key, start, end, fade):
+        file = self.resolve(key)
+        start, end = trim(start, end, probe(file)["duration"])
+        length = end - start
+        filters = scale(1080) + ",fps=30"
+        if fade:
+            seconds = min(2, length / 2)
+            filters += f",fade=t=out:st={length - seconds:.6f}:d={seconds:.6f}"
+
+        def create(out):
+            with ENCODES:
+                run([*FF, *INPUT, "-ss", str(start), "-i", file, "-t", str(length),
+                     "-map", "0:v:0", "-map_metadata", "-1", "-an", "-vf", filters,
+                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
+                     "-threads", "4", "-crf", "23", "-movflags", "+faststart", out], timeout=1800)
+                meta = probe(out)
+                if (meta["audio"] or meta["codec"] != "h264" or meta["pix"] != "yuv420p"
+                        or abs(meta["duration"] - length) > 0.12):
+                    raise ValueError("Output duration or format failed verification. Try another cut.")
+                run([*FF, "-xerror", *INPUT, "-i", out, "-f", "null", "-"], timeout=600)
+
+        out = self.cached("cut-" + digest((key, start, end, fade)) + ".mp4", create)
+        return dict(clip=self.register(out), size=out.stat().st_size, duration=probe(out)["duration"])

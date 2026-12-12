@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Local StepMania Video Manager. Requires Python 3.10+, ffmpeg and ffprobe."""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import webbrowser
+
+from catalog import Catalog, ROOTS, digest, local_file
+import install
+from media import MAX_FILE, Media, search, video_id
+
+WEB = Path(__file__).resolve().parent / "web"
+
+
+def prune(cache):
+    # Thumbnails and the small catalog persist across sessions. Cap video scratch space at startup.
+    files = [p for p in cache.iterdir() if p.is_file() and not p.is_symlink()
+             and p.name.startswith(("upload-", "song-", "preview-", "cut-", "youtube-"))]
+    used = 0
+    for file in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True):
+        stat = file.stat()
+        used += stat.st_size
+        if used > 3 * 1024 ** 3 or time.time() - stat.st_mtime > 7 * 86400:
+            file.unlink(missing_ok=True)
+
+
+class Manager:
+    def __init__(self, game, cache, readonly):
+        if not any((game / root).is_dir() and not (game / root).is_symlink() for root in ROOTS):
+            raise ValueError("Choose the game folder containing Songs or Songs 2.")
+        cache = cache.expanduser().resolve()
+        if any(cache.is_relative_to(game.resolve() / root) for root in (*ROOTS, "Save")):
+            raise ValueError("Keep the cache outside song folders and Save.")
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        prune(cache)
+        self.catalog = Catalog(game, cache)
+        self.media = Media(cache)
+        self.readonly = readonly
+        self.clips = {}
+        self.scan_lock = threading.Lock()
+        self.start_scan()
+
+    def start_scan(self):
+        if self.scan_lock.acquire(blocking=False):
+            self.catalog.info["scanning"] = True
+
+            def scan():
+                try:
+                    self.catalog.scan()
+                finally:
+                    self.scan_lock.release()
+            threading.Thread(target=scan, daemon=True).start()
+
+    def list_songs(self):
+        info = self.catalog.info.copy()
+        info["readonly"] = self.readonly
+        if not info["scanning"]:
+            info["songs"] = list(self.catalog.items.values())
+        return info
+
+    def song(self, key):
+        song = self.catalog.items.get(key)
+        if not song:
+            raise ValueError("Song no longer available. Rescan the library.")
+        return song
+
+    def thumbnail(self, key, number):
+        song = self.song(key)
+        name = song["thumb"] if number == "cover" else song["movies"][int(number)]
+        return self.media.thumbnail(local_file(self.catalog.folder(song), name))
+
+    def upload(self, stream, length):
+        if not 0 < length <= MAX_FILE:
+            raise ValueError("Choose a local video up to 1 GiB.")
+        with tempfile.TemporaryDirectory(dir=self.media.cache) as tmp:
+            staged = Path(tmp) / "source"
+            with staged.open("wb") as out:
+                remaining = length
+                while remaining:
+                    chunk = stream.read(min(remaining, 1024 * 1024))
+                    if not chunk:
+                        raise ValueError("Upload was interrupted.")
+                    out.write(chunk)
+                    remaining -= len(chunk)
+            name = "upload-" + install.hash_file(staged) + ".video"
+            file = self.media.cached(name, lambda dest: os.replace(staged, dest))
+        return self.media.source(file)
+
+    def command(self, action, data):
+        if action == "rescan":
+            self.start_scan()
+            return {}
+        song = self.song(data["song"])
+        folder = self.catalog.folder(song)
+        if action == "detail":
+            _, record = install.latest(self.catalog, song)
+            result = dict(backup=record, audio=None, duration=None)
+            if song["music"]:
+                try:
+                    result.update(self.media.music(local_file(folder, song["music"])))
+                except (OSError, ValueError) as exc:
+                    result["music_error"] = str(exc)
+            return result
+        if action == "search":
+            return search(data["query"], song)
+        if action == "youtube":
+            return self.media.source(self.media.download(video_id(data["url"])))
+        if action == "local":
+            name = song["movies"][int(data["index"])]
+            return self.media.source(local_file(folder, name))
+        if action == "render":
+            key = data["key"]
+            start, end, fade = float(data["start"]), float(data["end"]), bool(data["fade"])
+            result = self.media.render(key, start, end, fade)
+            ref = secrets.token_hex(16)
+            self.clips[ref] = (song["id"], song["stamp"], result["clip"],
+                               dict(start=start, end=end, fade=fade, source=str(data.get("source", ""))[:250]))
+            return {**result, "ref": ref}
+        if action in ("install", "undo"):
+            if self.readonly:
+                raise ValueError("Launched in read-only mode.")
+            if data.get("confirm") is not True:
+                raise ValueError("Review and confirm this change first.")
+            with self.catalog.lock:
+                song = self.song(data["song"])
+                if data.get("stamp") != song["stamp"]:
+                    raise ValueError("The song changed. Reopen it and review again.")
+                if action == "undo":
+                    return install.undo(self.catalog, song)
+                sid, stamp, clip, details = self.clips[data["ref"]]
+                if (sid, stamp) != (song["id"], song["stamp"]):
+                    raise ValueError("The cut belongs to another version of the song.")
+                return install.install(self.catalog, song, self.media.resolve(clip), details)
+        raise ValueError("Unknown operation.")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # Keep session links and song names out of access logs.
+
+    def end_headers(self):
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https://i.ytimg.com; "
+                         "style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        super().end_headers()
+
+    def respond(self, value, code=200):
+        body = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_file(self, file, kind=None, attachment=False):
+        with file.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            start, end = 0, size - 1
+            requested = self.headers.get("Range")
+            if requested:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+                if not match or not any(match.groups()):
+                    return self.send_error(416)
+                if match[1]:
+                    start = int(match[1])
+                    end = min(end, int(match[2] or end))
+                else:
+                    start = max(0, size - int(match[2]))
+                if start > end:
+                    return self.send_error(416)
+            self.send_response(206 if requested else 200)
+            if requested:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Content-Type", kind or mimetypes.guess_type(file.name)[0])
+            if attachment:
+                self.send_header("Content-Disposition", 'attachment; filename="stepmania-background.mp4"')
+            self.send_header("Cache-Control", "private, max-age=86400" if file.suffix == ".jpg" else "no-cache")
+            self.end_headers()
+            stream.seek(start)
+            remaining = end - start + 1
+            while remaining > 0:
+                chunk = stream.read(min(256 * 1024, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def dispatch(self):
+        app = self.server.app
+        if (self.headers.get("Host") != self.server.address
+                or not self.path.startswith(self.server.prefix)
+                or self.headers.get("Origin", self.server.origin) != self.server.origin):
+            return self.send_error(403)
+        path = self.path[len(self.server.prefix):].split("?")[0]
+        if self.command == "POST":
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get("X-Video-Manager") != "1":
+                return self.send_error(403)
+            if path == "upload":
+                return self.respond(app.upload(self.rfile, length))
+            if not 0 < length <= 32 * 1024:
+                return self.send_error(413)
+            return self.respond(app.command(path, json.loads(self.rfile.read(length))))
+        if path in ("", "app.js", "app.css"):
+            return self.send_file(WEB / (path or "index.html"))
+        if path == "library":
+            return self.respond(app.list_songs())
+        thumb = re.fullmatch(r"thumb/([0-9a-f]{24})/(cover|\d+)", path)
+        if thumb:
+            return self.send_file(app.thumbnail(*thumb.groups()))
+        data = re.fullmatch(r"(media|export)/([0-9a-f]{64})", path)
+        if data:
+            file = app.media.resolve(data[2])
+            return self.send_file(file, "audio/mpeg" if file.suffix.lower() == ".mp3" else "video/mp4",
+                                  data[1] == "export")
+        self.send_error(404)
+
+    def do_GET(self):
+        try:
+            self.dispatch()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (KeyError, IndexError, TypeError, ValueError, OSError, OverflowError) as exc:
+            self.respond({"error": str(exc) or "Missing data. Reopen the song."}, 400)
+        except Exception as exc:
+            self.respond({"error": f"Operation failed. {exc}"}, 500)
+
+    do_POST = do_GET
+
+
+def serve(app, port=0):
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.app = app
+    server.address = "127.0.0.1:" + str(server.server_port)
+    server.origin = "http://" + server.address
+    server.prefix = "/" + secrets.token_urlsafe(24) + "/"
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--game", type=Path, default=Path.cwd(), help="Folder with Songs and/or Songs 2")
+    parser.add_argument("--cache", type=Path, help="Local scratch directory")
+    parser.add_argument("--read-only", action="store_true", help="Disable installation and undo")
+    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--port", type=int, default=0)
+    args = parser.parse_args()
+    for tool in ("ffmpeg", "ffprobe"):
+        if not shutil.which(tool):
+            parser.error(tool + " is required. Install ffmpeg in WSL first.")
+    game = args.game.expanduser().resolve()
+    cache = args.cache or Path.home() / ".cache" / "stepmania-video" / digest(game)[:16]
+    try:
+        app = Manager(game, cache, args.read_only)
+        server = serve(app, args.port)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    url = server.origin + server.prefix
+    print(f"Game folder  {game}\nCache  {cache}\nOpen  {url}\nPress Ctrl+C to stop.", flush=True)
+    if not args.no_browser:
+        if shutil.which("cmd.exe"):
+            subprocess.Popen(["cmd.exe", "/d", "/c", "start", "", url])
+        else:
+            webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
