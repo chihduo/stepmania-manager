@@ -8,9 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist" / "StepMania-Video-Manager.zip"
 FILES = (
     "README.md", "Start-Video-Manager.cmd",
-    "catalog.py", "install.py", "manager.py", "media.py",
+    "catalog.py", "install.py", "manager.py", "media.py", "steps.py",
     "web/app.css", "web/app.js", "web/index.html",
-    "tests/test_manager.py",
+    "web/preview.js", "web/field.js", "web/stage.js", "web/timing.js", "web/dance-worker.js",
+    "web/footnotes/dancer.js", "web/footnotes/Footnotes-LICENSE.txt",
+    "web/footnotes/Three-LICENSE.txt", "web/footnotes/StepMania-LICENSE.txt",
+    "tests/test_manager.py", "tests/test_steps.py",
 )
 
 

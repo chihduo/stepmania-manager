@@ -5,6 +5,7 @@
 <title>Video Manager · StepMania</title>
 <link rel="stylesheet" href="app.css">
 <script defer src="app.js"></script>
+<script type="module" src="preview.js"></script>
 <header>
   <div class="brand"><i aria-hidden="true"></i>StepMania <span>Video Manager</span></div>
   <div class="search" role="search" aria-label="Song library">
@@ -47,8 +48,13 @@
 <dialog id="editor" aria-labelledby="songName">
   <div class="dialogHeader">
     <div><h2 id="songName"></h2><div id="where"></div></div>
+    <div class="views" role="group" aria-label="Song view">
+      <button id="videoTab" aria-pressed="true" aria-controls="videoPanel">Video editor</button>
+      <button id="chartTab" aria-pressed="false" aria-controls="chartPanel">Charts &amp; dance</button>
+    </div>
     <button id="close" aria-label="Close editor">✕</button>
   </div>
+  <div id="videoPanel">
   <div id="alert" hidden role="alert"></div>
   <div class="columns">
     <div class="sources">
@@ -95,5 +101,41 @@
     </div>
   </div>
   <div id="status" role="status"></div>
+  </div>
+  <section id="chartPanel" hidden aria-label="Chart and dance preview">
+    <div class="chartTools">
+      <label>Chart <select id="chartChoice" disabled aria-label="Chart and difficulty"></select></label>
+      <span id="chartInfo"></span>
+      <label>Speed <select id="chartRate" aria-label="Preview speed">
+        <option value="0.5">0.5×</option>
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+      </select></label>
+    </div>
+    <div id="chartMessage" role="status"></div>
+    <div id="chartStage" hidden>
+      <div id="lanes">
+        <canvas id="notes" aria-label="Scrolling steps and hold notes"></canvas>
+        <div id="beatInfo"></div>
+      </div>
+      <div id="studio">
+        <canvas id="dancer" title="Drag to rotate · Scroll to zoom" aria-label="Footnotes 3D dance preview. Drag to rotate and scroll to zoom."></canvas>
+        <div class="studioTop">
+          <strong>Footnotes</strong>
+          <button id="resetView">Reset view</button>
+        </div>
+        <div id="danceStatus" role="status"></div>
+        <div id="coaching"></div>
+      </div>
+    </div>
+    <audio id="chartAudio" preload="auto"></audio>
+    <div class="chartBar" hidden>
+      <button class="primary" id="chartPlay">▶ Play</button>
+      <button id="firstStep" title="Start just before the first step">First step</button>
+      <input type="range" id="chartSeek" min="0" max="0" value="0" step="0.01" aria-label="Chart position">
+      <span id="chartClock"></span>
+    </div>
+  </section>
 </dialog>
 </html>

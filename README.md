@@ -1,6 +1,6 @@
 # StepMania Video Manager
 
-Browse `Songs/` and `Songs 2/` together, compare videos and prepare a silent gameplay movie. The app runs locally and opens in your browser. The game executable and the dashboard do not need an update.
+Browse `Songs/` and `Songs 2/` together, watch Footnotes dance your charts, compare videos and prepare a silent gameplay movie. The app runs locally and opens in your browser. The game executable and the dashboard do not need an update.
 
 ## Start on Windows with Ubuntu / WSL2
 
@@ -37,6 +37,19 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 - **Rescan** after changing packs or movie files outside the app. The catalog and JPEG thumbnails are cached locally. Updating a movie's timestamp or size causes a new thumbnail to be generated.
 - For songs with several chart formats, the manager checks SSC before SMA, then SM and legacy formats. A single local movie can be picked automatically by StepMania. A script-generated `mv-bg.mp4` is labeled **Script**. The old script's pack log is displayed when available.
 - Click any local movie in the editor to preview or recut it. Alternatively, edit the suggested YouTube query, paste an HTTPS YouTube video link or choose a video file from Windows. The source limit is 1 GiB. Search fetches up to ten candidates and their thumbnails. Only a selected result or pasted URL starts downloading video. Use media you have permission to use.
+
+## Preview charts and footwork
+
+Click a song thumbnail and choose **Charts & dance**. Select a chart and difficulty, then press **Play**. The arrows and the 3D Footnotes dancer follow the selected chart’s local music. Preview works offline, including in read-only mode, and does not change any song or profile files.
+
+- Drag the timeline to inspect any passage, even while paused. **First step** jumps to one second before the first playable note when possible. Drag all the way left to hear the intro.
+- Change **Speed** from 0.5× to 1.25× to study the same footwork at different speeds. Changing the chart keeps your place in the song.
+- Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right.
+- Choose **Video editor** to resume editing. Switching views pauses playback. The preview has its own timeline and leaves your video, trim points and editor song position alone.
+
+The preview reads Dance Single, Dance Double, Pump Single and Pump Double charts in SM and SSC files, including alternate files in the same folder. It uses the chart offset, BPM changes, stops, delays, warps and fake regions. Arrows scroll at a constant speed. Visual modifiers, keysound playback and legacy negative BPM tricks are outside this preview.
+
+Footnotes plans the steps when you select a chart. You can review the arrows during planning. If the bot cannot plan a route, the chart stays available. Missing local music gives a silent preview. Footnotes shows one suggested way to play a chart and may flag moves that exceed its speed limit.
 
 ## Listen to the local song
 
@@ -75,11 +88,23 @@ Run the unit tests from the project directory with `python3 -B -m unittest disco
 
 ## Develop and package
 
-The application starts in `manager.py`. The song scanner and chart parser are in `catalog.py`. The media pipeline is in `media.py`, and `install.py` handles backups, installation and undo. The browser interface is in `web/`.
+The application starts in `manager.py`. The song scanner is in `catalog.py`. The preview reads steps on demand in `steps.py`. The media pipeline is in `media.py`, and `install.py` handles backups, installation and undo. The browser interface is in `web/`.
 
-From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. No game assets, saved data or development materials go into the ZIP.
+From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. The ZIP includes the offline Footnotes runtime and license notices. Song packs, saved data and development materials stay out of the ZIP.
 
-Use `python3 tools/browser_smoke.py` for the optional packaged browser test. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
+Use `python3 tools/browser_smoke.py` for the optional packaged browser test. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, previews real Footnotes poses and silent charts, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
+
+### Footnotes integration
+
+[See the chart and dance preview](docs/screenshots/charts.png). The browser worker plans the default Minimal effort route and renders the indexed meshes off the main thread. The player and bot share the timing conversions in web/timing.js.
+
+The bundled dancer comes from [StepMania’s Footnotes runtime](https://github.com/chihduo/stepmania/tree/599108fe90bc83d7490349ef02399f793c54b3e9/Utils/Footnotes) with [Footnotes revision 21da50c](https://github.com/chihduo/footnotes/tree/21da50c7e05e605a2b10ecdcb7aabae2b4c29433) and Three.js 0.187.0. The head and hands use the CC0 MakeHuman base mesh. License notices are in web/footnotes/.
+
+To refresh the bundle, copy Data/Footnotes/dancer.js and the matching license files from the game into web/footnotes/. Append the ES module export shown below to the copy. The module keeps the game adapter’s globals isolated inside the worker.
+
+~~~js
+export { Footnotes };
+~~~
 
 ### Project references
 

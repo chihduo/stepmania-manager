@@ -17,9 +17,20 @@ def fixtures(game):
     folder.mkdir(parents=True)
     (folder / "Song.ssc").write_bytes(
         b"#TITLE:Test Song;\r\n#SUBTITLE:Club Mix;\r\n#ARTIST:Demo;\r\n#MUSIC:test.mp3;\r\n#OFFSET:0.250;\r\n"
-        b"#BGCHANGES:0=demo.mp4=1=0=0=0;\r\n#NOTEDATA:;\r\n#NOTES:\r\n0000\r\n;\r\n"
+        b"#BGCHANGES:0=demo.mp4=1=0=0=0;\r\n#BPMS:0=120,8=150;\r\n"
+        b"#NOTEDATA:;\r\n#STEPSTYPE:dance-single;\r\n#DIFFICULTY:Easy;\r\n#METER:3;\r\n"
+        b"#NOTES:\r\n0000\r\n0000\r\n0000\r\n1000\r\n,\r\n0200\r\n0001\r\n0300\r\n0010\r\n,"
+        b"\r\n1000\r\n0100\r\n0010\r\n0001\r\n;\r\n"
+        b"#NOTEDATA:;\r\n#STEPSTYPE:pump-single;\r\n#DIFFICULTY:Hard;\r\n#METER:7;\r\n"
+        b"#OFFSET:-0.2;\r\n#BPMS:0=140;\r\n#NOTES:\r\n10000\r\n00001\r\n01000\r\n00010\r\n,"
+        b"\r\n00100\r\n00001\r\n01000\r\n00010\r\n;\r\n"
     )
-    (folder / "Inactive.sm").write_bytes(b"#TITLE:Inactive;\r\n")
+    (folder / "Inactive.sm").write_bytes(
+        b"#TITLE:Inactive;\r\n#MUSIC:missing.ogg;\r\n#OFFSET:-0.25;\r\n"
+        b"#BPMS:0=120;\r\n#DELAYS:1=0.5;\r\n#STOPS:1=0.25;\r\n#WARPS:2=1;\r\n"
+        b"#NOTES:dance-single:Silent:Easy:4:0,0,0,0,0:\r\n1000\r\n0100\r\n0001\r\n0010\r\n,"
+        b"\r\n0001\r\n1000\r\n0100\r\n0010\r\n;\r\n"
+    )
     ffmpeg = ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i"]
     subprocess.run([*ffmpeg, "sine=frequency=440:duration=6", folder / "test.mp3"], check=True)
     subprocess.run([*ffmpeg, "testsrc2=s=320x180:r=30:duration=10", "-c:v", "libx264",

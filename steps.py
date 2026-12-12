@@ -23,7 +23,12 @@ def sections(raw):
             chart = {}
         elif name in ("#NOTES", "#NOTES2"):
             if chart is not None:
-                yield {**header, **chart}, value
+                # A split SSC timing track inherits the song offset, but has
+                # its own tempo, freezes and beat ranges.
+                inherited = header
+                if chart.get("BPMS"):
+                    inherited = {"OFFSET": header.get("OFFSET"), "MUSIC": header.get("MUSIC")}
+                yield {**inherited, **chart}, value
             else:
                 parts = re.split(r"(?<!\\):", value, maxsplit=5)
                 if len(parts) == 6:
@@ -147,6 +152,8 @@ def read_notes(data, columns, points):
 
 
 def preview(folder, song, key, media):
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9]+/[0-9]+", key):
+        raise ValueError("Invalid chart selection.")
     for choice, tags, data in options(folder, song, key):
         if choice["key"] != key:
             continue

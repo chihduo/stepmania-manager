@@ -21,6 +21,7 @@ class ChartTests(unittest.TestCase):
         (self.folder / "A.ssc").write_text("""
 #MUSIC:main.mp3;
 #BPMS:0=100;
+#STOPS:1=30;
 #OFFSET:-0.25;
 #NOTEDATA:;
 #STEPSTYPE:dance-single;
@@ -65,6 +66,7 @@ MLF00000;
         self.assertEqual(options[2]["description"], "Edit: A")
         easy = self.load("0/0")
         self.assertEqual(easy["points"][0]["hit"], .25)
+        self.assertEqual(easy["points"][1]["after"], 30.85)
         self.assertEqual(easy["notes"][0], dict(beat=1, col=0, type="Hold", hold=3))
         self.media.music.assert_called_with(self.folder / "main.mp3")
         double = self.load("0/1")

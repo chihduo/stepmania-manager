@@ -222,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 32 * 1024:
                 return self.send_error(413)
             return self.respond(app.command(path, json.loads(self.rfile.read(length))))
-        if path in ("", "app.js", "app.css", "preview.js", "stage.js", "timing.js",
+        if path in ("", "app.js", "app.css", "preview.js", "field.js", "stage.js", "timing.js",
                     "dance-worker.js", "footnotes/dancer.js"):
             return self.send_file(WEB / (path or "index.html"))
         if path == "library":
