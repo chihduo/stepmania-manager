@@ -49,6 +49,13 @@ async function waitFor(expression) {
   throw Error("Timeout for " + expression + " " + await evaluate("document.body.innerText.slice(-500)"));
 }
 
+async function clickButton(id) {
+  const point = await evaluate("(() => {const b = $('" + id + "'); b.scrollIntoView({block:'nearest'});" +
+    "const r = b.getBoundingClientRect(); return {x:r.left+r.width/2, y:r.top+r.height/2};})()");
+  for (const type of ["mousePressed", "mouseReleased"])
+    await send("Input.dispatchMouseEvent", {type, ...point, button:"left", clickCount:1});
+}
+
 async function seekSong(seconds) {
   await evaluate("songSeek.value=" + seconds + "; songSeek.dispatchEvent(new Event('input'))");
   await waitFor("!audio.seeking && !video.seeking");
@@ -131,7 +138,9 @@ async function testVideoSearch() {
 async function testChartPreview() {
   const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
   const before = await evaluate(state);
-  await evaluate("$('playSong').click(); $('chartTab').click()");
+  await evaluate("$('playSong').click()");
+  await clickButton("chartTab");
+  assert.ok(await evaluate("$('chartTab').getAttribute('aria-pressed')==='true' && $('videoPanel').hidden"));
   await waitFor("!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0");
   assert.ok(await evaluate("audio.paused && video.paused && $('videoPanel').hidden"));
   assert.equal(await evaluate("$('chartChoice').options.length"), 3);
@@ -164,12 +173,32 @@ async function testChartPreview() {
   }
   await evaluate("$('chartPlay').click()");
   await waitFor("$('chartSeek').valueAsNumber>2.35");
-  await evaluate("$('videoTab').click()");
+  await clickButton("videoTab");
   assert.ok(await evaluate("$('where').textContent.endsWith('Song.ssc')"));
   assert.ok(await evaluate("$('chartAudio').paused && !$('chartAudio').hasAttribute('src') && $('chartPanel').hidden"));
   const after = await evaluate(state);
   assert.deepEqual(after.slice(0,3), before.slice(0,3));
   assert.ok(Math.abs(after[3]-before[3])<.1 && Math.abs(after[4]-before[4])<.05);
+}
+
+async function testPreviewFallback() {
+  // Recreate the old silent failure with a fresh page, missing module requests
+  // and a browser which refuses the optional bitmap renderer.
+  await send("Network.enable");
+  await send("Network.setBlockedURLs", {urls:["*/preview.js", "*/field.js", "*/timing.js"]});
+  await send("Page.addScriptToEvaluateOnNewDocument", {source:
+    "window.fallbackTest=true; const context=HTMLCanvasElement.prototype.getContext;" +
+    "HTMLCanvasElement.prototype.getContext=function(type,...args){" +
+    "if(type==='bitmaprenderer') throw Error('Unsupported renderer'); return context.call(this,type,...args); }"});
+  await send("Page.reload", {ignoreCache:true});
+  await waitFor("window.fallbackTest && typeof rows!=='undefined' && rows.length===4855 && !scanning");
+  await evaluate("$('query').value='test song'; filter(); document.querySelector('.card').click()");
+  await waitFor("edit && !edit.busy");
+  await clickButton("chartTab");
+  await waitFor("!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0");
+  assert.ok(await evaluate("$('dancer').getContext('2d') && $('dancer').toDataURL().length>10000"));
+  await clickButton("videoTab");
+  assert.ok(await evaluate("!$('videoPanel').hidden && $('chartPanel').hidden"));
 }
 
 async function testLibrarySearch() {
@@ -215,7 +244,13 @@ async function test() {
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy");
   assert.ok(await evaluate("songSeek.disabled && $('playSong').disabled"));
-  await evaluate("$('chartTab').click()");
+  // An old server can serve the main editor without the accompanying player.
+  await evaluate("window.savedPreview=createChartPreview; createChartPreview=undefined");
+  await clickButton("chartTab");
+  assert.ok(await evaluate("$('videoPanel').hidden && $('chartMessage').innerText.includes('restart')"));
+  await clickButton("videoTab");
+  await evaluate("createChartPreview=window.savedPreview");
+  await clickButton("chartTab");
   await waitFor("$('chartMessage').textContent.includes('No supported charts')");
   assert.ok(await evaluate("$('chartChoice').disabled && $('chartStage').hidden"));
   await evaluate("dialog.close()");
@@ -290,6 +325,7 @@ async function test() {
   await waitFor("edit && !edit.busy && !$('undo').hidden");
   await evaluate("$('undo').click()");
   await waitFor("!edit && rows[0].kind==='Pack video'");
+  await testPreviewFallback();
 }
 
 const timeout = setTimeout(() => { chrome.kill(); process.exit(1); }, 145000);

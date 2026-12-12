@@ -1,6 +1,4 @@
-import { Footnotes } from "./footnotes/dancer.js";
-import { clock } from "./timing.js";
-import { Stage } from "./stage.js";
+// The server includes chartTiming, Stage and Footnotes in this worker module.
 
 // Each selected chart owns a worker. Terminating it also cancels expensive
 // landing searches, including ones already running inside Footnotes.
@@ -9,7 +7,7 @@ onmessage = ({data}) => {
   try {
     if (data.chart) {
       const {chart} = data;
-      const timing = clock(chart.points);
+      const timing = chartTiming(chart.points);
       Footnotes.prepare(chart, timing.seconds, timing.beat);
       stage = new Stage(Footnotes.geometry(), chart.layout.endsWith("double"));
       postMessage({ready:true});

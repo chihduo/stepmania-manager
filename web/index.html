@@ -5,7 +5,6 @@
 <title>Video Manager · StepMania</title>
 <link rel="stylesheet" href="app.css">
 <script defer src="app.js"></script>
-<script type="module" src="preview.js"></script>
 <header>
   <div class="brand"><i aria-hidden="true"></i>StepMania <span>Video Manager</span></div>
   <div class="search" role="search" aria-label="Song library">
@@ -49,8 +48,8 @@
   <div class="dialogHeader">
     <div><h2 id="songName"></h2><div id="where"></div></div>
     <div class="views" role="group" aria-label="Song view">
-      <button id="videoTab" aria-pressed="true" aria-controls="videoPanel">Video editor</button>
-      <button id="chartTab" aria-pressed="false" aria-controls="chartPanel">Charts &amp; dance</button>
+      <button type="button" id="videoTab" aria-pressed="true" aria-controls="videoPanel">Video editor</button>
+      <button type="button" id="chartTab" aria-pressed="false" aria-controls="chartPanel">Charts &amp; dance</button>
     </div>
     <button id="close" aria-label="Close editor">✕</button>
   </div>

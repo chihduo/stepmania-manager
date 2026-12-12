@@ -1,6 +1,6 @@
 // Shared by the scrolling chart and Footnotes. During a freeze the beat stays
 // fixed. A warp can have many events at one time, so take the last one.
-export function clock(points) {
+function chartTiming(points) {
   function at(key, value) {
     let lo = 0, hi = points.length;
     while (lo + 1 < hi) {

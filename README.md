@@ -18,6 +18,10 @@ python3 VideoManager/manager.py
 
 For a first look with installation and undo disabled, run `python3 VideoManager/manager.py --read-only`. Search, trim, preview and **Save MP4** still work. The app reads both physical roots even if the second root is not enabled in the game. The game must already be configured to load your additional songs.
 
+## Update the Windows manager
+
+Stop the old server with **Ctrl+C** in its console and close the old browser tab. Extract the whole ZIP into the game folder and replace the files in the existing `VideoManager/` folder. Launch **Start-Video-Manager.cmd** again and use the newly opened page. The Python server and browser files need to come from the same release. Your songs and profiles stay in place.
+
 ## Run from a source checkout
 
 Open a terminal at the root of this repository. Pass the folder containing your song packs to the app. The game source tree is optional.
@@ -99,7 +103,7 @@ Use `python3 tools/browser_smoke.py` for the optional packaged browser test. It 
 
 ### Footnotes integration
 
-[See the chart and dance preview](docs/screenshots/charts.png). The browser worker plans the default Minimal effort route and renders the indexed meshes off the main thread. The player and bot share the timing conversions in web/timing.js.
+[See the chart and dance preview](docs/screenshots/charts.png). The browser worker plans the default Minimal effort route and renders the indexed meshes off the main thread. The server delivers one editor script and one on-demand worker module. Both use the timing conversions in web/timing.js. The editor switches panels before initializing the chart renderer. If the browser declines the bitmap renderer, a 2D canvas displays the same Footnotes frames.
 
 The bundled dancer comes from [StepMania’s Footnotes runtime](https://github.com/chihduo/stepmania/tree/599108fe90bc83d7490349ef02399f793c54b3e9/Utils/Footnotes) with [Footnotes revision 21da50c](https://github.com/chihduo/footnotes/tree/21da50c7e05e605a2b10ecdcb7aabae2b4c29433) and Three.js 0.187.0. The head and hands use the CC0 MakeHuman base mesh. License notices are in web/footnotes/.
 

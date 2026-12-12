@@ -3,9 +3,6 @@
 const dance = [-90, 180, 0, 90];
 const pump = [-135, -45, null, 45, 135];
 const pumpColors = ["#70bbff", "#ff778d", "#ffdb69", "#ff778d", "#70bbff"];
-const arrow = new Path2D("M0 -.48 L.46 -.03 L.27 .16 L.15 .04 L.15 .41 L-.15 .41 L-.15 .04 L-.27 .16 L-.46 -.03 Z");
-const center = new Path2D("M-.2 -.4 H.2 L.4 -.2 V.2 L.2 .4 H-.2 L-.4 .2 V-.2 Z");
-const mine = new Path2D("M0 -.44 L.1 -.18 L.35 -.31 L.2 -.05 L.46 .11 L.16 .15 L.2 .43 L0 .24 L-.2 .43 L-.16 .15 L-.46 .11 L-.2 -.05 L-.35 -.31 L-.1 -.18 Z");
 
 function color(note, angles) {
   if (note.type === "Mine") return "#ff874e";
@@ -19,10 +16,14 @@ function color(note, angles) {
   return "#6be1bb";
 }
 
-export class Field {
+class Field {
   constructor(canvas, chart, timing) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
+    if (!this.ctx) throw Error("The browser could not create a drawing surface for the notes.");
+    this.arrow = new Path2D("M0 -.48 L.46 -.03 L.27 .16 L.15 .04 L.15 .41 L-.15 .41 L-.15 .04 L-.27 .16 L-.46 -.03 Z");
+    this.center = new Path2D("M-.2 -.4 H.2 L.4 -.2 V.2 L.2 .4 H-.2 L-.4 .2 V-.2 Z");
+    this.mine = new Path2D("M0 -.44 L.1 -.18 L.35 -.31 L.2 -.05 L.46 .11 L.16 .15 L.2 .43 L0 .24 L-.2 .43 L-.16 .15 L-.46 .11 L-.2 -.05 L-.35 -.31 L-.1 -.18 Z");
     this.timing = timing;
     this.angles = chart.layout.startsWith("pump") ? pump : dance;
     this.count = this.angles.length * (chart.layout.endsWith("double") ? 2 : 1);
@@ -45,7 +46,7 @@ export class Field {
   }
 
   draw(second) {
-    const {ctx:c, width:w, height:h, angles, count, notes, timing} = this;
+    const {ctx:c, width:w, height:h, angles, count, notes, timing, arrow, center, mine} = this;
     if (!w || !h) return;
     const lane = Math.min(w/(count+.85), h*.153, 84);
     const size = lane*.85, receptor = Math.max(36, size*.97);

@@ -21,6 +21,14 @@ import steps
 from media import MAX_FILE, Media, search, video_id, youtube_quality
 
 WEB = Path(__file__).resolve().parent / "web"
+# Two browser entry points. Keep the editor and its tab controls in one
+# response, and only send the large Footnotes runtime when a chart needs it.
+EDITOR_SCRIPTS = ("app.js", "timing.js", "field.js", "preview.js")
+WORKER_SCRIPTS = ("timing.js", "stage.js", "footnotes/dancer.js", "dance-worker.js")
+
+
+def browser_script(files):
+    return b"\n".join((WEB / name).read_bytes() for name in files)
 
 
 def prune(cache):
@@ -170,9 +178,11 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def respond(self, value, code=200):
-        body = json.dumps(value).encode()
+        self.send_body(json.dumps(value).encode(), "application/json", code)
+
+    def send_body(self, body, kind, code=200):
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -229,8 +239,17 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 32 * 1024:
                 return self.send_error(413)
             return self.respond(app.command(path, json.loads(self.rfile.read(length))))
-        if path in ("", "app.js", "app.css", "preview.js", "field.js", "stage.js", "timing.js",
-                    "dance-worker.js", "footnotes/dancer.js"):
+        if path == "app.js":
+            try:
+                script = browser_script(EDITOR_SCRIPTS)
+            except OSError:
+                # A partial installation can still edit videos and explain
+                # what to restore when the chart tab is opened.
+                script = (WEB / "app.js").read_bytes()
+            return self.send_body(script, "text/javascript; charset=utf-8")
+        if path == "dance-worker.js":
+            return self.send_body(browser_script(WORKER_SCRIPTS), "text/javascript; charset=utf-8")
+        if path in ("", "app.css"):
             return self.send_file(WEB / (path or "index.html"))
         if path == "library":
             return self.respond(app.list_songs())

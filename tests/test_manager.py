@@ -243,6 +243,20 @@ class Library(unittest.TestCase):
         url = server.origin + server.prefix
         with urllib.request.urlopen(url + "library") as reply:
             self.assertEqual(json.load(reply)["count"], 1)
+        for script, marker in (("app.js", b"function createChartPreview"), ("dance-worker.js", b"Footnotes.prepare")):
+            with urllib.request.urlopen(url + script) as reply:
+                self.assertEqual(reply.headers.get_content_type(), "text/javascript")
+                source = reply.read()
+                self.assertIn(marker, source)
+                self.assertIn(b"function chartTiming", source)
+        # A partial upgrade must still serve working tab controls.
+        partial = self.cache / "partial"
+        partial.mkdir()
+        shutil.copyfile(manager.WEB / "app.js", partial / "app.js")
+        with mock.patch.object(manager, "WEB", partial), urllib.request.urlopen(url + "app.js") as reply:
+            source = reply.read()
+            self.assertIn(b'$("chartTab").onclick', source)
+            self.assertNotIn(b"function createChartPreview", source)
         for req in [urllib.request.Request(server.origin),
                     urllib.request.Request(url+"library", headers={"Host":"example.com"}),
                     urllib.request.Request(url+"rescan", data=b"{}")]:

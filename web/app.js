@@ -307,12 +307,46 @@ function stopCut() {
   if (edit) edit.playing = false;
   $("play").textContent = "▶  Play cut";
 }
+
+// Change the view before starting any chart, canvas or worker initialization.
+// A failed preview must always leave the editor and its other tab usable.
+let chartPlayer;
+function switchView(charts) {
+  $("videoPanel").hidden = charts;
+  $("chartPanel").hidden = !charts;
+  $("videoTab").setAttribute("aria-pressed", String(!charts));
+  $("chartTab").setAttribute("aria-pressed", String(charts));
+  dialog.scrollTop = 0;
+  if (!charts) {
+    chartPlayer?.close();
+    if (edit) $("where").textContent = edit.song.path + " / " + edit.song.chart;
+    return;
+  }
+  stopCut();
+  audio.pause();
+  $("chartMessage").textContent = "Opening chart preview…";
+  if (typeof createChartPreview !== "function") {
+    $("chartMessage").textContent = "Chart files are missing or the manager is out of date. " +
+      "Stop the manager, extract the full VideoManager folder, then restart it and open the new link.";
+    return;
+  }
+  try {
+    chartPlayer ??= createChartPreview();
+    chartPlayer.open();
+  } catch (error) {
+    $("chartMessage").textContent = "Cannot open the chart preview. " + error.message;
+  }
+}
+$("videoTab").onclick = () => { if ($("videoPanel").hidden) switchView(false); };
+$("chartTab").onclick = () => { if ($("chartPanel").hidden) switchView(true); };
 dialog.oncancel = e => { if (edit?.writing) e.preventDefault(); };
 $("close").onclick = () => dialog.close();
 dialog.onclose = () => {
   stopCut();
   audio.pause();
   edit = null;
+  switchView(false);
+  $("chartRate").value = "1";
   for (const el of [video,audio]) {
     el.removeAttribute("src");
     el.load();
