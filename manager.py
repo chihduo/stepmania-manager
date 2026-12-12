@@ -17,6 +17,7 @@ import webbrowser
 
 from catalog import Catalog, ROOTS, digest, local_file
 import install
+import steps
 from media import MAX_FILE, Media, search, video_id
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -102,6 +103,10 @@ class Manager:
             return {}
         song = self.song(data["song"])
         folder = self.catalog.folder(song)
+        if action == "charts":
+            return steps.choices(folder, song)
+        if action == "chart":
+            return steps.preview(folder, song, data["key"], self.media)
         if action == "detail":
             _, record = install.latest(self.catalog, song)
             result = dict(backup=record, audio=None, duration=None)
@@ -217,7 +222,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 32 * 1024:
                 return self.send_error(413)
             return self.respond(app.command(path, json.loads(self.rfile.read(length))))
-        if path in ("", "app.js", "app.css"):
+        if path in ("", "app.js", "app.css", "preview.js", "stage.js", "timing.js",
+                    "dance-worker.js", "footnotes/dancer.js"):
             return self.send_file(WEB / (path or "index.html"))
         if path == "library":
             return self.respond(app.list_songs())
