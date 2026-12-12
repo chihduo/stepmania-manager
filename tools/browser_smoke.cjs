@@ -73,12 +73,41 @@ async function independentPlayback() {
   await waitFor("audio.paused");
 }
 
+async function testLibrarySearch() {
+  await evaluate('window.searchLibrary = (scope, query) => {' +
+    'const input = document.getElementById("query"), field = document.getElementById("scope");' +
+    'if (query !== undefined) { input.value = query; input.dispatchEvent(new Event("input")); }' +
+    'field.value = scope; field.dispatchEvent(new Event("change")); return rows.length; }');
+  assert.equal(await evaluate("searchLibrary('all', 'TeSt DeMo')"), 1);
+  assert.equal(await evaluate("searchLibrary('title')"), 0);
+  assert.equal(await evaluate("searchLibrary('title', 'SoNg   TEST')"), 1);
+  assert.equal(await evaluate("searchLibrary('artist')"), 0);
+  assert.equal(await evaluate("searchLibrary('artist', 'dEmO')"), 1);
+  assert.equal(await evaluate("searchLibrary('pack', 'dance')"), 1);
+  assert.equal(await evaluate("searchLibrary('folder')"), 0);
+  assert.equal(await evaluate("searchLibrary('folder', 'Test Song')"), 1);
+  assert.equal(await evaluate("searchLibrary('subtitle', 'mix')"), 1);
+  assert.equal(await evaluate("searchLibrary('music', 'mp3')"), 1);
+  assert.equal(await evaluate("searchLibrary('chart', 'inactive.sm')"), 1);
+  assert.equal(await evaluate("searchLibrary('movie', 'preview mp4')"), 0);
+  assert.equal(await evaluate("searchLibrary('movie', 'PREVIEW')"), 1);
+  await evaluate("$('each').click()");
+  assert.deepEqual(await evaluate("rows.map(s => s.file)"), ["preview.avi"]);
+  assert.equal(await evaluate("rows[0].movies[rows[0].movieIndex]"), "preview.avi");
+  await evaluate("$('each').click(); $('roots').lastChild.click()");
+  assert.equal(await evaluate("searchLibrary('artist', 'demo')"), 0);
+  assert.equal(await evaluate("searchLibrary('artist', 'sample')"), 2427);
+  await evaluate("$('clear').click()");
+  assert.deepEqual(await evaluate("[$('scope').value, $('query').value, rows.length]"), ["all", "", 4855]);
+}
+
 async function test() {
   const {targetId} = await send("Target.createTarget", {url:"about:blank"});
   sessionId = (await send("Target.attachToTarget", {targetId, flatten:true})).sessionId;
   await send("Page.enable");
   await send("Page.navigate", {url});
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
+  await testLibrarySearch();
   await evaluate("viewport.scrollTop = viewport.scrollHeight");
   await waitFor("drawn.has(4854)");
   assert.ok(await evaluate("drawn.size < 100"));

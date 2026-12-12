@@ -16,7 +16,10 @@ header{background:var(--navy);color:white;padding:14px 25px;gap:22px;justify-con
 .brand span{border-left:1px solid #536176;padding-left:12px;font-weight:450;color:#d5e4ef}
 .brand i{display:grid;place-items:center;width:33px;height:33px;background:#8de0c6;border-radius:10px}
 .brand i:before{content:"";border:8px solid transparent;border-right:0;border-left:12px solid #14393b;margin-left:3px}
-.search{width:min(50vw,560px);background:#29384e;padding:9px 14px;border:1px solid #45556a;border-radius:9px;color:#bbcada}
+.search{width:min(50vw,560px);min-width:0;background:#29384e;padding:0 12px 0 0;border:1px solid #45556a;border-radius:9px;color:#bbcada}
+.search select{flex:none;color-scheme:dark;background:#34455c;color:white;border:0;border-right:1px solid #52647a;border-radius:8px 0 0 8px;padding:10px;font-size:13px}
+.search select:hover{background:#40536c}
+@media(max-width:420px){.search{gap:7px}.search svg{display:none}.search select{padding:10px 5px}}
 .search input{outline:none;flex:1;background:none;border:0;color:white}
 .search input::placeholder{color:#bbcada}
 .search:focus-within{border-color:#86d4be}

@@ -7,9 +7,21 @@
 <script defer src="app.js"></script>
 <header>
   <div class="brand"><i aria-hidden="true"></i>StepMania <span>Video Manager</span></div>
-  <label class="search"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-    <input id="query" type="search" placeholder="Search songs, artists or packs" aria-label="Search songs, artists or packs">
-  </label>
+  <div class="search" role="search" aria-label="Song library">
+    <select id="scope" aria-label="Search field">
+      <option value="all">All fields</option>
+      <option value="title">Song title</option>
+      <option value="artist">Artist</option>
+      <option value="pack">Song pack</option>
+      <option value="subtitle">Subtitle</option>
+      <option value="folder">Song folder</option>
+      <option value="movie">Movie filename</option>
+      <option value="music">Audio filename</option>
+      <option value="chart">Chart filename</option>
+    </select>
+    <svg aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    <input id="query" type="search" placeholder="Search library" aria-label="Search library">
+  </div>
   <button id="rescan">↻ &nbsp;Rescan</button>
 </header>
 <main>

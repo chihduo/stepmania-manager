@@ -120,6 +120,18 @@ function counts(items, field) {
   for (const s of items) frequencies.set(s[field], (frequencies.get(s[field]) || 0) + 1);
   return [["", items.length], ...[...frequencies].sort(([a], [b]) => sort.compare(a, b))];
 }
+// Search each filename separately so words from different files cannot form a match.
+function searchValues(song, scope) {
+  switch (scope) {
+    case "title": case "artist": case "pack": case "subtitle": case "music":
+      return [song[scope] || ""];
+    case "folder": return [song.path.split("/").pop()];
+    case "movie": return song.movies;
+    case "chart": return song.charts;
+    default: return [[song.title, song.artist, song.subtitle, song.path, song.music,
+                      ...song.charts, ...song.movies].join(" ")];
+  }
+}
 function filter(reset = true) {
   const byRoot = songs.filter(s => !root || s.root === root);
   const byPack = byRoot.filter(s => !pack || s.pack === pack);
@@ -128,17 +140,22 @@ function filter(reset = true) {
   choosing("roots", counts(songs, "root"), root, "All songs", v => {root = v; pack = kind = "";});
   choosing("packs", counts(byRoot, "pack"), pack, "All packs", v => {pack = v; kind = "";});
   choosing("kinds", types, kind, "All backgrounds", v => kind = v);
-  const terms = $("query").value.trim().toLowerCase().split(/\s+/);
+  const scope = $("scope").value;
+  const terms = $("query").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const matchesText = value => {
+    const text = value.toLowerCase();
+    return terms.every(term => text.includes(term));
+  };
   const field = $("sort").value;
   rows = byPack.filter(s => {
     if (kind && !(kind === "Needs attention" ? protectedSong(s) : s.kind === kind)) return false;
-    const haystack = [s.title, s.artist, s.subtitle, s.path, ...s.movies].join(" ").toLowerCase();
-    return terms.every(term => haystack.includes(term));
+    return !terms.length || searchValues(s, scope).some(matchesText);
   }).sort((a,b) => sort.compare(a[field], b[field]) || sort.compare(a.title,b.title) || sort.compare(a.path,b.path));
   const matches = rows.length, withVideo = rows.filter(s => s.video).length;
   if ($("each").checked) {
     rows = rows.flatMap(s => s.movies.length ?
       s.movies.map((file, movieIndex) => ({...s, movieIndex, file, thumb:file})) : [s]);
+    if (scope === "movie" && terms.length) rows = rows.filter(s => matchesText(s.file));
   }
   $("heading").textContent = [root, pack, kind].filter(Boolean).join(" / ") || "All songs";
   $("total").textContent = pretty(matches) + " of " + pretty(songs.length) + " songs  ·  " +
@@ -174,8 +191,12 @@ async function scan(rescan) {
   }
 }
 $("rescan").onclick = () => scan(true);
-$("clear").onclick = () => { root = kind = pack = $("query").value = ""; filter(); };
-$("each").onchange = $("query").oninput = $("sort").onchange = () => filter();
+$("clear").onclick = () => {
+  root = kind = pack = $("query").value = "";
+  $("scope").value = "all";
+  filter();
+};
+$("scope").onchange = $("each").onchange = $("query").oninput = $("sort").onchange = () => filter();
 $("size").oninput = () => layout(false);
 viewport.onscroll = paint;
 new ResizeObserver(() => layout(false)).observe(viewport);

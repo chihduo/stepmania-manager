@@ -30,7 +30,9 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 
 ## Review a song
 
-- **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Select a location, background type or pack and search by artist, title, folder or movie filename. Click a tile to inspect its chart and movie files.
+- **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Click a tile to inspect its chart and movie files.
+- **All fields** searches across song details and filenames. Choose **Song title**, **Artist**, **Song pack**, **Subtitle**, **Song folder**, **Movie filename**, **Audio filename** or **Chart filename** to narrow the search. For example, select **Artist** and enter `Apink` to exclude matches found only in titles or folders.
+- Searches ignore case and match all the words you type in any order. Changing the field keeps your query and sidebar filters. **Clear filters** resets the search to **All fields**. In **Each movie** view, a movie filename search shows only the matching files.
 - **Each movie** gives every local movie its own tile. This includes alternate movies, video banners and previews. The active choice is labeled separately. Folders without a movie still appear with artwork or a placeholder. Use **Tile size** to adjust the grid.
 - **Rescan** after changing packs or movie files outside the app. The catalog and JPEG thumbnails are cached locally. Updating a movie's timestamp or size causes a new thumbnail to be generated.
 - For songs with several chart formats, the manager checks SSC before SMA, then SM and legacy formats. A single local movie can be picked automatically by StepMania. A script-generated `mv-bg.mp4` is labeled **Script**. The old script's pack log is displayed when available.
