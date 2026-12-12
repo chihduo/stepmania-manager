@@ -18,7 +18,7 @@ import webbrowser
 from catalog import Catalog, ROOTS, digest, local_file
 import install
 import steps
-from media import MAX_FILE, Media, search, video_id
+from media import MAX_FILE, Media, search, video_id, youtube_quality
 
 WEB = Path(__file__).resolve().parent / "web"
 
@@ -118,6 +118,13 @@ class Manager:
             return result
         if action == "search":
             return search(data["query"], song)
+        if action == "quality":
+            key = video_id(data["url"])
+            try:
+                return youtube_quality(key)
+            except (OSError, ValueError):
+                # An unavailable format must not prevent selection or a later retry.
+                return {}
         if action == "youtube":
             return self.media.source(self.media.download(video_id(data["url"])))
         if action == "local":

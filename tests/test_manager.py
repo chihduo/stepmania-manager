@@ -165,6 +165,42 @@ class Library(unittest.TestCase):
         self.assertEqual(hits[0]["title"], "Test Demo")
         self.assertIn("Check artist", hits[1]["flags"])
 
+    def test_youtube_quality_uses_download_format_and_caches(self):
+        key = "abc-123_ABc"
+        media.youtube_quality.cache_clear()
+        self.addCleanup(media.youtube_quality.cache_clear)
+        selected = dict(width=1920, height=1080, fps=59.94)
+        formats = [dict(vcodec="none", height=4000), dict(vcodec="vp9", height=2160),
+                   dict(vcodec="avc1", height=1080), dict(vcodec="none")]
+        with mock.patch("media.run", return_value=json.dumps(selected) + "\n" + json.dumps(formats)) as run:
+            expected = dict(**selected, max_height=2160)
+            self.assertEqual(media.youtube_quality(key), expected)
+            self.assertEqual(media.youtube_quality(key), expected)
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertIn("--simulate", args)
+            self.assertIn("--skip-download", args)
+            self.assertEqual(args[args.index("-f") + 1], media.YOUTUBE_FORMAT)
+            self.assertEqual(args[-1], "https://www.youtube.com/watch?v=" + key)
+            with self.assertRaises(ValueError):
+                media.youtube_quality("../not-a-video")
+
+    def test_missing_quality_can_be_retried(self):
+        media.youtube_quality.cache_clear()
+        self.addCleanup(media.youtube_quality.cache_clear)
+        app = manager.Manager(self.game, self.cache, True)
+        with app.scan_lock:
+            song = next(iter(app.catalog.items.values()))
+        data = dict(song=song["id"], url="https://youtu.be/01234567890")
+        with mock.patch("media.run", side_effect=[ValueError("Timeout"), "{}", '{"height":720}']) as run:
+            self.assertEqual(app.command("quality", data), {})
+            self.assertEqual(app.command("quality", data), {})
+            self.assertEqual(app.command("quality", data),
+                             dict(width=None, height=720, fps=None, max_height=720))
+            with self.assertRaises(ValueError):
+                app.command("quality", dict(data, url="https://example.com/video"))
+            self.assertEqual(run.call_count, 3)
+
     def test_read_only_and_http(self):
         app = manager.Manager(self.game, self.cache, True)
         with app.scan_lock:

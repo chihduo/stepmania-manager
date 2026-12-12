@@ -73,6 +73,36 @@ async function independentPlayback() {
   await waitFor("audio.paused");
 }
 
+async function testQualityLabels() {
+  // Resolve checks out of order while the rest of the editor remains usable.
+  await evaluate(`{
+    const original = window.fetch;
+    window.checks = [];
+    window.fetch = async (action, options) => {
+      if (action === "search") return Response.json([1,2,3,4].map(i => ({
+        id:"1234567890" + i, title:"Candidate " + i, flags:[], duration:90, channel:"Test"
+      })));
+      if (action === "quality") return new Promise(resolve => {
+        checks.push(value => resolve(Response.json(value)));
+      });
+      return original(action, options);
+    };
+    window.restoreFetch = () => { window.fetch = original; };
+    $("terms").value = "Demo";
+    $("searchForm").requestSubmit();
+  }`);
+  await waitFor("!edit.busy && checks.length===3");
+  assert.equal(await evaluate("document.querySelectorAll('#matches button:not(:disabled) .quality').length"), 4);
+  await evaluate("checks[1]({height:720}); checks[0]({width:1920,height:1080,fps:59.94,max_height:2160}); checks[2]({})");
+  await waitFor("checks.length===4");
+  await evaluate("checks[3]({height:480,fps:30})");
+  await waitFor("!$('matches').textContent.includes('Checking quality')");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.quality'), n=>n.innerText.split('\\n').join(' '))"),
+    ["1080p 59.94 fps Up to 2160p on YouTube", "720p", "Quality unavailable", "480p 30 fps"]);
+  assert.ok(await evaluate("$('matches').firstChild.title.includes('1920 × 1080') && !edit.busy"));
+  await evaluate("restoreFetch()");
+}
+
 async function testChartPreview() {
   const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
   const before = await evaluate(state);
@@ -192,9 +222,13 @@ async function test() {
   if (mode === "online") {
     await evaluate("$('terms').value='StepMania Springtime Kommisar'; $('searchForm').requestSubmit()");
     await waitFor("!edit.busy && $('matches').childElementCount>0");
+    await waitFor("document.querySelector('#matches .quality strong') !== null");
+    assert.ok(await evaluate("document.querySelectorAll('#matches .quality').length===$('matches').childElementCount"));
     await evaluate("$('terms').value='https://youtu.be/jNQXAC9IVRw'; $('searchForm').requestSubmit()");
     await waitFor("!edit.busy && edit.label.includes('youtu.be') && video.readyState>=2");
     await independentPlayback();
+  } else {
+    await testQualityLabels();
   }
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy && video.readyState>=2");

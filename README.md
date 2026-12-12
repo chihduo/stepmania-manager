@@ -37,6 +37,8 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 - **Rescan** after changing packs or movie files outside the app. The catalog and JPEG thumbnails are cached locally. Updating a movie's timestamp or size causes a new thumbnail to be generated.
 - For songs with several chart formats, the manager checks SSC before SMA, then SM and legacy formats. A single local movie can be picked automatically by StepMania. A script-generated `mv-bg.mp4` is labeled **Script**. The old script's pack log is displayed when available.
 - Click any local movie in the editor to preview or recut it. Alternatively, edit the suggested YouTube query, paste an HTTPS YouTube video link or choose a video file from Windows. The source limit is 1 GiB. Search fetches up to ten candidates and their thumbnails. Only a selected result or pasted URL starts downloading video. Use media you have permission to use.
+- Each YouTube result shows the **download resolution** and frame rate when available. Hover over the result for the pixel dimensions. If YouTube offers a higher resolution, it appears alongside the download quality. The manager still downloads up to 1080p.
+- You can select a result while **Checking quality…** is visible. The manager looks up format metadata in the background and remembers successful checks during the session. **Quality unavailable** means the lookup failed. You can still select the video or repeat the search to retry.
 
 ## Preview charts and footwork
 

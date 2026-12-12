@@ -1,4 +1,5 @@
 """Media inspection, browser proxies, thumbnails and silent StepMania exports."""
+from functools import lru_cache
 import json
 import math
 import os
@@ -16,6 +17,9 @@ from catalog import digest, suffix, MOVIES
 INPUT = ["-protocol_whitelist", "file", "-threads", "2"]
 FF = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_threads", "2"]
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+YOUTUBE_FORMAT = "bv[height<=1080]/b[height<=1080]"
+# Metadata checks must leave the media slots available for playback and downloads.
+QUALITY_SLOTS = threading.BoundedSemaphore(3)
 MAX_FILE = 1024 ** 3
 SLOTS = threading.BoundedSemaphore(3)
 ENCODES = threading.BoundedSemaphore(1)
@@ -77,6 +81,31 @@ def ytdlp():
     if shutil.which("node"):
         args.extend(["--js-runtimes", "node"])
     return args
+
+
+@lru_cache(maxsize=512)
+def youtube_quality(key):
+    """Probe the same stream we would download. Cache only successful checks."""
+    if not VIDEO_ID.fullmatch(key):
+        raise ValueError("Invalid YouTube video ID.")
+    with QUALITY_SLOTS:
+        lines = run([*ytdlp(), "--simulate", "--skip-download", "-f", YOUTUBE_FORMAT,
+                     "--print", "%(.{width,height,fps})j",
+                     "--print", "%(formats.:.{height,vcodec})j",
+                     "https://www.youtube.com/watch?v=" + key], timeout=30).splitlines()
+    if not lines:
+        raise ValueError("No quality information available.")
+    selected = json.loads(lines[0])
+    if not isinstance(selected, dict) or not isinstance(selected.get("height"), int) or selected["height"] <= 0:
+        raise ValueError("Unknown video resolution.")
+    formats = json.loads(lines[1]) if len(lines) > 1 else []
+    heights = [selected["height"]]
+    if isinstance(formats, list):
+        heights.extend(f["height"] for f in formats if isinstance(f, dict)
+                       and f.get("vcodec") not in (None, "none") and isinstance(f.get("height"), int))
+    fps = selected.get("fps")
+    return dict(height=selected["height"], width=selected.get("width"), max_height=max(heights),
+                fps=fps if isinstance(fps, (int, float)) and math.isfinite(fps) and fps > 0 else None)
 
 
 def search(query, song):
@@ -197,7 +226,7 @@ class Media:
         def create(out):
             with SLOTS:
                 run([*ytdlp(), "--max-filesize", str(MAX_FILE),
-                     "-f", "bv[height<=1080]/b[height<=1080]", "-o", str(out),
+                     "-f", YOUTUBE_FORMAT, "-o", str(out),
                      "https://www.youtube.com/watch?v=" + key], timeout=600)
         return self.cached("youtube-" + key + ".video", create)
 

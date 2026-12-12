@@ -359,20 +359,55 @@ $("upload").onchange = () => {
   if (file) loadSource("upload", file, file.name);
   $("upload").value = "";
 };
+function showQuality(button, quality) {
+  const label = button.querySelector(".quality");
+  if (!quality.height) {
+    label.textContent = "Quality unavailable";
+    button.title += "\nYou can still select this video. Search again to retry the quality check.";
+    return;
+  }
+  const resolution = quality.height + "p";
+  const fps = quality.fps ? Math.round(quality.fps * 100) / 100 + " fps" : "";
+  label.replaceChildren(node("strong", resolution));
+  if (fps) label.append(node("span", fps));
+  const dimensions = quality.width ? quality.width + " × " + quality.height : resolution;
+  button.title += "\nDownload at " + [dimensions, fps].filter(Boolean).join(" · ");
+  if (quality.max_height > quality.height) {
+    const higher = "Up to " + quality.max_height + "p on YouTube";
+    label.append(node("span", higher));
+    button.title += "\n" + higher + ". Manager downloads are capped at 1080p.";
+  }
+}
+
+// No editor task lock here. The user can select a result while checks run.
+// Stop issuing requests as soon as the dialog closes or the list changes.
+async function checkQualities(session, queue) {
+  while (edit === session && queue.length && queue[0].button.isConnected) {
+    const {url, button} = queue.shift();
+    const quality = await request("quality", {song:session.song.id, url}).catch(() => ({}));
+    if (edit === session && button.isConnected) showQuality(button, quality);
+  }
+}
+
 $("searchForm").onsubmit = e => {
   e.preventDefault();
   const query = $("terms").value.trim();
   if (/^https?:\/\//i.test(query)) return loadSource("youtube", {url:query}, query);
   task("Searching YouTube…", async session => {
+    $("matches").replaceChildren();
     const results = await request("search", {query, song:session.song.id});
     if (session !== edit) return;
-    $("matches").replaceChildren();
+    const queue = [];
     for (const item of results) {
       const url = "https://www.youtube.com/watch?v=" + item.id;
       const detail = [time(item.duration), ...item.flags, item.channel].filter(Boolean).join(" · ");
-      $("matches").append(sourceButton("https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg",
-        item.title, detail, button => loadSource("youtube", {url}, item.title + " [" + item.id + "]", button)));
+      const button = sourceButton("https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg",
+        item.title, detail, selected => loadSource("youtube", {url}, item.title + " [" + item.id + "]", selected));
+      button.querySelector("b").after(node("span", "Checking quality…", "quality"));
+      $("matches").append(button);
+      queue.push({url, button});
     }
+    for (let i = 0; i < 3; i++) checkQualities(session, queue);
     return results.length ? "Select a result to download and preview it. Check the artist and song version." :
       "No matches. Edit the search or paste a video link.";
   });
