@@ -73,15 +73,26 @@ async function independentPlayback() {
   await waitFor("audio.paused");
 }
 
-async function testQualityLabels() {
-  // Resolve checks out of order while the rest of the editor remains usable.
+async function testVideoSearch() {
+  const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
+  const before = await evaluate(state);
+  // Append while quality checks are pending. Simulate a transient failure
+  // and a ranking change that repeats a video on the next page.
   await evaluate(`{
     const original = window.fetch;
     window.checks = [];
+    window.pages = [];
     window.fetch = async (action, options) => {
-      if (action === "search") return Response.json([1,2,3,4].map(i => ({
-        id:"1234567890" + i, title:"Candidate " + i, flags:[], duration:90, channel:"Test"
-      })));
+      if (action === "search") {
+        const {query, offset} = JSON.parse(options.body);
+        pages.push([query, offset]);
+        if (pages.length === 2) return Response.json({error:"Try again"}, {status:400});
+        const ids = query === "Refined" ? [5] : offset ? [4,5,5,6] : [1,2,3,4];
+        const results = ids.map(i => ({
+          id:"1234567890" + i, title:"Candidate " + i, flags:[], duration:90, channel:"Test"
+        }));
+        return Response.json({results, next: query === "Demo" && !offset ? 10 : null});
+      }
       if (action === "quality") return new Promise(resolve => {
         checks.push(value => resolve(Response.json(value)));
       });
@@ -93,14 +104,28 @@ async function testQualityLabels() {
   }`);
   await waitFor("!edit.busy && checks.length===3");
   assert.equal(await evaluate("document.querySelectorAll('#matches button:not(:disabled) .quality').length"), 4);
+  assert.ok(await evaluate("!$('matchFooter').hidden && !$('loadMore').hidden"));
+  await evaluate("window.firstResult=$('matches').firstChild; $('loadMore').click()");
+  await waitFor("!edit.busy && $('alert').textContent.includes('Try again')");
+  assert.ok(await evaluate("!$('loadMore').disabled && $('matches').childElementCount===4"));
+  await evaluate("$('loadMore').click()");
+  await waitFor("!edit.busy && $('matches').childElementCount===6");
+  assert.ok(await evaluate("firstResult===$('matches').firstChild && checks.length===3 && $('loadMore').hidden"));
+  assert.ok(await evaluate("$('matchCount').textContent.includes('6 videos') && $('matchCount').textContent.includes('End of results')"));
   await evaluate("checks[1]({height:720}); checks[0]({width:1920,height:1080,fps:59.94,max_height:2160}); checks[2]({})");
-  await waitFor("checks.length===4");
-  await evaluate("checks[3]({height:480,fps:30})");
+  await waitFor("checks.length===6");
+  await evaluate("checks[3]({height:480,fps:30}); checks[4]({height:720}); checks[5]({height:1080})");
   await waitFor("!$('matches').textContent.includes('Checking quality')");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.quality'), n=>n.innerText.split('\\n').join(' '))"),
-    ["1080p 59.94 fps Up to 2160p on YouTube", "720p", "Quality unavailable", "480p 30 fps"]);
+    ["1080p 59.94 fps Up to 2160p on YouTube", "720p", "Quality unavailable", "480p 30 fps", "720p", "1080p"]);
   assert.ok(await evaluate("$('matches').firstChild.title.includes('1920 × 1080') && !edit.busy"));
-  await evaluate("restoreFetch()");
+  await evaluate("$('terms').value='Refined'; $('terms').dispatchEvent(new Event('input'))");
+  assert.ok(await evaluate("$('matchFooter').hidden"));
+  await evaluate("$('searchForm').requestSubmit()");
+  await waitFor("!edit.busy && checks.length===7 && $('matches').childElementCount===1");
+  assert.deepEqual(await evaluate("pages"), [["Demo",0], ["Demo",10], ["Demo",10], ["Refined",0]]);
+  assert.deepEqual(await evaluate(state), before);
+  await evaluate("checks[6]({height:720}); restoreFetch()");
 }
 
 async function testChartPreview() {
@@ -228,7 +253,7 @@ async function test() {
     await waitFor("!edit.busy && edit.label.includes('youtu.be') && video.readyState>=2");
     await independentPlayback();
   } else {
-    await testQualityLabels();
+    await testVideoSearch();
   }
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy && video.readyState>=2");

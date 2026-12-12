@@ -161,9 +161,37 @@ class Library(unittest.TestCase):
                 media.video_id(url)
         lines = [dict(id=key, title="Demo cover"), dict(id="01234567890", title="Test Demo", duration=200)]
         with mock.patch("media.run", return_value="\n".join(map(json.dumps, lines))):
-            hits = media.search("Test Demo", self.scan())
+            hits = media.search("Test Demo", self.scan())["results"]
         self.assertEqual(hits[0]["title"], "Test Demo")
         self.assertIn("Check artist", hits[1]["flags"])
+
+    def test_youtube_pages_use_raw_positions_and_lookahead(self):
+        app = manager.Manager(self.game, self.cache, True)
+        with app.scan_lock:
+            song = next(iter(app.catalog.items.values()))
+        data = dict(song=song["id"], query="Test Demo")
+        videos = [dict(id=f"{i:011d}", title=str(i)) for i in range(1, 21)]
+        videos[0]["live_status"] = "is_live"
+        videos[2]["id"] = None
+        pages = ["\n".join(map(json.dumps, videos[start:start+11])) for start in (0, 10, 20)]
+        with mock.patch("media.run", side_effect=pages) as run:
+            first = app.command("search", data)
+            self.assertEqual(len(first["results"]), 8)
+            self.assertEqual(first["next"], 10)
+            self.assertNotIn(videos[10]["id"], [hit["id"] for hit in first["results"]])
+            second = app.command("search", dict(data, offset=first["next"]))
+            self.assertEqual(second["results"][0]["id"], videos[10]["id"])
+            self.assertEqual(len(second["results"]), 10)
+            self.assertIsNone(second["next"])
+            self.assertEqual(app.command("search", dict(data, offset=20)), {"results": [], "next": None})
+            for i, call in enumerate(run.call_args_list):
+                args = call.args[0]
+                self.assertIn("--flat-playlist", args)
+                self.assertEqual(args[-3:], ["--playlist-items", f"{10*i+1}:{10*i+11}",
+                                             f"ytsearch{10*i+11}:Test Demo"])
+            for invalid in (-10, "10", 0.5, True, 9):
+                with self.assertRaisesRegex(ValueError, "search position"):
+                    app.command("search", dict(data, offset=invalid))
 
     def test_youtube_quality_uses_download_format_and_caches(self):
         key = "abc-123_ABc"

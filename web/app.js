@@ -220,7 +220,7 @@ async function task(message, work, write = false) {
   warn("");
   status(message, true);
   $("close").disabled = write;
-  for (const id of ["render", "install", "undo", "upload"]) $(id).disabled = true;
+  for (const id of ["render", "install", "undo", "upload", "loadMore"]) $(id).disabled = true;
   try {
     const summary = await work(session);
     if (session === edit) status(summary || "Ready.");
@@ -232,7 +232,7 @@ async function task(message, work, write = false) {
   } finally {
     if (session === edit) {
       session.busy = session.writing = false;
-      for (const id of ["close", "install", "undo", "upload"]) $(id).disabled = false;
+      for (const id of ["close", "install", "undo", "upload", "loadMore"]) $(id).disabled = false;
       $("render").disabled = !valid();
     }
   }
@@ -256,6 +256,7 @@ function openEditor(song) {
   $("where").textContent = song.path + " / " + song.chart;
   $("terms").value = [song.artist, song.title, song.subtitle, "MV"].filter(Boolean).join(" ");
   $("matches").replaceChildren();
+  $("matchFooter").hidden = true;
   $("current").replaceChildren();
   $("undo").hidden = $("review").hidden = true;
   $("trim").disabled = $("play").disabled = true;
@@ -379,38 +380,74 @@ function showQuality(button, quality) {
   }
 }
 
-// No editor task lock here. The user can select a result while checks run.
-// Stop issuing requests as soon as the dialog closes or the list changes.
-async function checkQualities(session, queue) {
-  while (edit === session && queue.length && queue[0].button.isConnected) {
-    const {url, button} = queue.shift();
-    const quality = await request("quality", {song:session.song.id, url}).catch(() => ({}));
-    if (edit === session && button.isConnected) showQuality(button, quality);
+// Share three quality workers across all pages of the same search. Replacing
+// the search or closing the editor retires that queue, including late replies.
+async function checkQualities(session, search) {
+  search.workers++;
+  try {
+    while (edit === session && session.search === search && search.queue.length) {
+      const {url, button} = search.queue.shift();
+      const quality = await request("quality", {song:session.song.id, url}).catch(() => ({}));
+      if (edit === session && session.search === search) showQuality(button, quality);
+    }
+  } finally {
+    search.workers--;
   }
 }
 
-$("searchForm").onsubmit = e => {
-  e.preventDefault();
+function updateSearchFooter() {
+  const search = edit?.search;
+  const more = search?.next != null;
+  const count = search?.ids.size || 0;
+  $("matchFooter").hidden = !search || (!count && !more) || $("terms").value.trim() !== search.query;
+  $("matchCount").textContent = pretty(count) + (count === 1 ? " video" : " videos") +
+    (more ? " shown" : " · End of results");
+  $("loadMore").hidden = !more;
+}
+
+function searchVideos(more) {
   const query = $("terms").value.trim();
+  if (more && (edit?.search?.next == null || edit.search.query !== query)) return;
   if (/^https?:\/\//i.test(query)) return loadSource("youtube", {url:query}, query);
-  task("Searching YouTube…", async session => {
-    $("matches").replaceChildren();
-    const results = await request("search", {query, song:session.song.id});
+  task(more ? "Loading more YouTube videos…" : "Searching YouTube…", async session => {
+    if (!more) {
+      session.search = {query, next:null, ids:new Set(), queue:[], workers:0};
+      $("matches").replaceChildren();
+      updateSearchFooter();
+    }
+    const search = session.search;
+    const {results, next} = await request("search", {query, song:session.song.id, offset:search.next ?? 0});
     if (session !== edit) return;
-    const queue = [];
+    const previous = search.ids.size;
     for (const item of results) {
+      // YouTube rankings can shift between requests. Keep earlier rows intact.
+      if (search.ids.has(item.id)) continue;
+      search.ids.add(item.id);
       const url = "https://www.youtube.com/watch?v=" + item.id;
       const detail = [time(item.duration), ...item.flags, item.channel].filter(Boolean).join(" · ");
       const button = sourceButton("https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg",
         item.title, detail, selected => loadSource("youtube", {url}, item.title + " [" + item.id + "]", selected));
       button.querySelector("b").after(node("span", "Checking quality…", "quality"));
       $("matches").append(button);
-      queue.push({url, button});
+      search.queue.push({url, button});
     }
-    for (let i = 0; i < 3; i++) checkQualities(session, queue);
-    return results.length ? "Select a result to download and preview it. Check the artist and song version." :
-      "No matches. Edit the search or paste a video link.";
+    search.next = next;
+    updateSearchFooter();
+    const slots = Math.min(3 - search.workers, search.queue.length);
+    for (let i = 0; i < slots; i++) checkQualities(session, search);
+    const firstNew = $("matches").children[previous];
+    if (!firstNew) return next != null ? "No new videos in this batch. Try Load more or change the search." :
+      (previous ? "No more videos found. Try changing the search." : "No matches. Edit the search or paste a video link.");
+    if (more && !$("videoPanel").hidden) firstNew.scrollIntoView({block:"start"});
+    return next != null ? "Select a video to preview it or choose Load more below the results." :
+      "Select a result to download and preview it. Check the artist and song version.";
   });
+}
+$("terms").oninput = updateSearchFooter;
+$("loadMore").onclick = () => searchVideos(true);
+$("searchForm").onsubmit = e => {
+  e.preventDefault();
+  searchVideos(false);
 };
 
 const start = () => $("start").valueAsNumber, end = () => $("end").valueAsNumber;

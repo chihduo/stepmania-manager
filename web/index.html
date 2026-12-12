@@ -66,6 +66,10 @@
       <form id="searchForm"><input id="terms" aria-label="YouTube search or video URL" placeholder="Search YouTube or paste a link" maxlength="300" required><button>Search</button></form>
       <label class="file">＋ Choose a local video<input id="upload" type="file" accept="video/*,.avi,.mkv,.flv,.wmv"></label>
       <div id="matches"></div>
+      <div id="matchFooter" class="row" hidden>
+        <span id="matchCount" role="status"></span>
+        <button type="button" id="loadMore" aria-controls="matches">Load more</button>
+      </div>
     </div>
     <div class="edit">
       <div class="player">

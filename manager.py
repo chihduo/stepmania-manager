@@ -117,7 +117,7 @@ class Manager:
                     result["music_error"] = str(exc)
             return result
         if action == "search":
-            return search(data["query"], song)
+            return search(data["query"], song, data.get("offset", 0))
         if action == "quality":
             key = video_id(data["url"])
             try:

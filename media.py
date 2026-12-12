@@ -18,6 +18,7 @@ INPUT = ["-protocol_whitelist", "file", "-threads", "2"]
 FF = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_threads", "2"]
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YOUTUBE_FORMAT = "bv[height<=1080]/b[height<=1080]"
+SEARCH_PAGE_SIZE = 10
 # Metadata checks must leave the media slots available for playback and downloads.
 QUALITY_SLOTS = threading.BoundedSemaphore(3)
 MAX_FILE = 1024 ** 3
@@ -108,15 +109,21 @@ def youtube_quality(key):
                 fps=fps if isinstance(fps, (int, float)) and math.isfinite(fps) and fps > 0 else None)
 
 
-def search(query, song):
+def search(query, song, offset=0):
     if not query.strip() or len(query) > 300:
         raise ValueError("Enter a search phrase of 1–300 characters.")
-    lines = run([*ytdlp(), "--flat-playlist", "--dump-json", "ytsearch10:" + query], timeout=50)
+    if type(offset) is not int or offset < 0 or offset % SEARCH_PAGE_SIZE:
+        raise ValueError("Invalid search position. Start a new search.")
+    # yt-dlp uses inclusive, one-based positions. Look ahead by one so an
+    # exact ten-result search needs no extra click to discover its end.
+    end = offset + SEARCH_PAGE_SIZE
+    lines = run([*ytdlp(), "--flat-playlist", "--dump-json", "--playlist-items",
+                 f"{offset + 1}:{end + 1}", f"ytsearch{end + 1}:{query}"], timeout=50).splitlines()
     results = []
-    for line in lines.splitlines():
+    for line in lines[:SEARCH_PAGE_SIZE]:
         item = json.loads(line)
         key = item.get("id", "")
-        if not VIDEO_ID.fullmatch(key) or item.get("live_status") == "is_live":
+        if not isinstance(key, str) or not VIDEO_ID.fullmatch(key) or item.get("live_status") == "is_live":
             continue
         title = item.get("title") or key
         channel = item.get("channel") or item.get("uploader") or ""
@@ -134,7 +141,9 @@ def search(query, song):
             score -= 2
         results.append(dict(id=key, title=title, channel=channel, duration=item.get("duration"),
                             flags=flags, score=score))
-    return sorted(results, key=lambda item: -item["score"])
+    # Advance by raw positions, even when a live or invalid entry was skipped.
+    results.sort(key=lambda item: -item["score"])
+    return {"results": results, "next": end if len(lines) > SEARCH_PAGE_SIZE else None}
 
 
 def trim(start, end, duration):
