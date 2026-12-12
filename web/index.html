@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Manager · StepMania</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="app.js"></script>
+<header>
+  <div class="brand"><i aria-hidden="true"></i>StepMania <span>Video Manager</span></div>
+  <label class="search"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    <input id="query" type="search" placeholder="Search songs, artists or packs" aria-label="Search songs, artists or packs">
+  </label>
+  <button id="rescan">↻ &nbsp;Rescan</button>
+</header>
+<main>
+  <aside>
+    <h3>Locations</h3><nav id="roots"></nav>
+    <h3>Backgrounds</h3><nav id="kinds"></nav>
+    <h3>Song packs</h3><nav id="packs"></nav>
+  </aside>
+  <section class="library">
+    <div class="tools">
+      <div><h1 id="heading">All songs</h1><div id="total" role="status">Reading the library…</div></div>
+      <div class="controls">
+        <label class="size"><input type="checkbox" id="each"> Each movie</label>
+        <select id="sort" aria-label="Sort library"><option value="title">Title A–Z</option><option value="artist">Artist A–Z</option><option value="pack">Pack A–Z</option><option value="path">Folder A–Z</option><option value="kind">Background</option></select>
+        <label class="size">Tile size <input type="range" id="size" min="155" max="380" value="235" step="5"></label>
+        <button id="clear">Clear filters</button>
+      </div>
+    </div>
+    <div id="warnings" hidden></div>
+    <div id="viewport" tabindex="0" aria-label="Song thumbnails"><div id="grid"></div><p id="empty" hidden>No songs match. Try clearing your filters or rescanning.</p></div>
+  </section>
+</main>
+<dialog id="editor" aria-labelledby="songName">
+  <div class="dialogHeader">
+    <div><h2 id="songName"></h2><div id="where"></div></div>
+    <button id="close" aria-label="Close editor">✕</button>
+  </div>
+  <div id="alert" hidden role="alert"></div>
+  <div class="columns">
+    <div class="sources">
+      <h3>Current background</h3>
+      <div id="current"></div>
+      <div id="summary"></div>
+      <button id="undo" hidden>Undo last installation</button>
+      <h3>Find a replacement</h3>
+      <form id="searchForm"><input id="terms" aria-label="YouTube search or video URL" placeholder="Search YouTube or paste a link" maxlength="300" required><button>Search</button></form>
+      <label class="file">＋ Choose a local video<input id="upload" type="file" accept="video/*,.avi,.mkv,.flv,.wmv"></label>
+      <div id="matches"></div>
+    </div>
+    <div class="edit">
+      <div class="player">
+        <video id="video" controls muted playsinline preload="metadata" aria-label="Source video"></video>
+        <audio id="audio" preload="auto"></audio>
+        <div id="intro">Choose a movie to start trimming.</div>
+      </div>
+      <div id="sourceLabel"></div>
+      <div class="playbar">
+        <button id="play" disabled>▶ &nbsp;Play cut</button>
+        <label><input id="music" type="checkbox" checked> Song audio</label>
+        <div id="clock">0:00.0</div>
+      </div>
+      <fieldset disabled id="trim">
+        <div class="row"><h3>Trim video</h3><button id="reset">Use default</button></div>
+        <div id="track"><div id="selection"></div></div>
+        <div class="point"><label for="start">Start</label><input type="range" id="in" min="0" step="0.1" aria-label="Start point"><input type="number" id="start" aria-label="Start seconds" min="0" step="0.1"><button id="from">Set here</button></div>
+        <div class="point"><label for="end">End</label><input type="range" id="out" min="0" step="0.1" aria-label="End point"><input type="number" id="end" aria-label="End seconds" min="0" step="0.1"><button id="to">Set here</button></div>
+        <div id="length"></div>
+        <div class="row"><label><input type="checkbox" id="fade" checked> Fade out over the last 2 s</label><button class="primary" id="render">Prepare MP4</button></div>
+      </fieldset>
+      <div id="review" hidden>
+        <div id="change"></div>
+        <div class="row"><a id="export" download="stepmania-background.mp4">Save MP4</a><button class="primary" id="install">Install for this song</button></div>
+      </div>
+    </div>
+  </div>
+  <div id="status" role="status"></div>
+</dialog>
+</html>

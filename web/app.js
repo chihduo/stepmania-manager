@@ -1,0 +1,472 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const node = (type, text, cls) => {
+  const el = document.createElement(type);
+  if (text !== undefined) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+};
+const pretty = n => n.toLocaleString();
+function time(value) {
+  if (!Number.isFinite(value)) return "—";
+  const ticks = Math.round(value * 10);
+  return Math.floor(ticks / 600) + ":" + ((ticks % 600) / 10).toFixed(1).padStart(4, "0");
+}
+async function request(action, data) {
+  const options = data === undefined ? {} : {
+    method: "POST",
+    headers: {"X-Video-Manager": "1"},
+    body: data instanceof File ? data : JSON.stringify(data)
+  };
+  const response = await fetch(action, options);
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || "Request failed. Please try again.");
+  return result;
+}
+
+let songs = [], rows = [], readonly = true;
+let root = "", pack = "", kind = "", scanning = false;
+const sort = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
+const grid = $("grid"), viewport = $("viewport");
+let columns = 1, stride = 1, width = 1, drawn = new Map();
+const protectedSong = s => s.block || ["Check banner", "Check preview", "Broken link", "Unlinked"].includes(s.kind);
+const thumb = (s, index = "cover") => "thumb/" + s.id + "/" + index + "?v=" + s.stamp;
+function card(song) {
+  const button = node("button", undefined, "card");
+  button.title = song.path + "\n" + song.chart + "\n" + (song.block || song.note);
+  const art = node("span", undefined, "art");
+  if (song.thumb) {
+    const img = node("img");
+    img.alt = "";
+    img.decoding = "async";
+    img.onerror = () => img.replaceWith(node("span", "Preview unavailable"));
+    img.src = thumb(song, song.movieIndex ?? "cover");
+    art.append(img);
+  } else art.append("No artwork");
+  const active = !song.file || song.video === song.file;
+  const label = active ? (song.video ? "▶  " : "") + song.kind : "Other movie";
+  if (song.file) button.title += "\n" + song.file;
+  art.append(node("span", label, "tag" + (protectedSong(song) ? " warn" : song.kind === "Managed" ? " done" : "")));
+  if (song.movies.length > 1 || song.block)
+    art.append(node("span", song.block ? "Protected" : song.movies.length + " files", "flag"));
+  const meta = node("span", undefined, "meta");
+  meta.append(node("b", song.title), node("small", song.file || song.artist || "Unknown artist"),
+    node("span", song.root + " / " + song.pack, "place"));
+  button.append(art, meta);
+  button.onclick = () => openEditor(song);
+  return button;
+}
+
+// Keep only a few rows around the viewport in the DOM, even for thousands of songs.
+function paint() {
+  if (!rows.length) return;
+  const first = Math.max(0, Math.floor(viewport.scrollTop / stride) - 1) * columns;
+  const end = Math.min(rows.length, (Math.ceil((viewport.scrollTop + viewport.clientHeight) / stride) + 1) * columns);
+  for (const [index, button] of drawn) {
+    if (index < first || index >= end) {
+      button.remove();
+      drawn.delete(index);
+    }
+  }
+  for (let i = first; i < end; ++i) {
+    if (drawn.has(i)) continue;
+    const button = card(rows[i]);
+    button.style.width = width + "px";
+    button.style.left = ((i % columns) * (width + 14)) + "px";
+    button.style.top = (Math.floor(i / columns) * stride) + "px";
+    button.onkeydown = event => {
+      const delta = {ArrowLeft:-1, ArrowRight:1, ArrowDown:columns, ArrowUp:-columns}[event.key];
+      if (!delta || !rows[i + delta]) return;
+      event.preventDefault();
+      const top = Math.floor((i + delta) / columns) * stride;
+      if (top < viewport.scrollTop) viewport.scrollTop = top;
+      if (top + stride > viewport.scrollTop + viewport.clientHeight)
+        viewport.scrollTop = top + stride - viewport.clientHeight;
+      paint();
+      drawn.get(i + delta)?.focus({preventScroll:true});
+    };
+    drawn.set(i, button);
+    grid.append(button);
+  }
+}
+function layout(reset) {
+  const anchor = reset ? 0 : Math.floor(viewport.scrollTop / stride) * columns;
+  const available = grid.clientWidth;
+  const preferred = Math.min(available < 500 ? 160 : 400, Number($("size").value));
+  columns = Math.max(1, Math.floor((available + 14) / (preferred + 14)));
+  width = (available + 14) / columns - 14;
+  stride = Math.ceil((width - 2) * 9 / 16) + 100;
+  grid.style.height = Math.ceil(rows.length / columns) * stride + "px";
+  grid.replaceChildren();
+  drawn.clear();
+  viewport.scrollTop = Math.floor(anchor / columns) * stride;
+  paint();
+}
+function choosing(id, values, selected, label, change) {
+  const nav = $(id);
+  nav.replaceChildren();
+  for (const [key, count] of values) {
+    const button = node("button");
+    button.title = key || label;
+    button.classList.toggle("on", selected === key);
+    button.setAttribute("aria-pressed", selected === key);
+    button.append(node("span", key || label), node("small", pretty(count)));
+    button.onclick = () => { change(key); filter(); };
+    nav.append(button);
+  }
+}
+function counts(items, field) {
+  const frequencies = new Map();
+  for (const s of items) frequencies.set(s[field], (frequencies.get(s[field]) || 0) + 1);
+  return [["", items.length], ...[...frequencies].sort(([a], [b]) => sort.compare(a, b))];
+}
+function filter(reset = true) {
+  const byRoot = songs.filter(s => !root || s.root === root);
+  const byPack = byRoot.filter(s => !pack || s.pack === pack);
+  const types = counts(byPack, "kind");
+  types.push(["Needs attention", byPack.filter(protectedSong).length]);
+  choosing("roots", counts(songs, "root"), root, "All songs", v => {root = v; pack = kind = "";});
+  choosing("packs", counts(byRoot, "pack"), pack, "All packs", v => {pack = v; kind = "";});
+  choosing("kinds", types, kind, "All backgrounds", v => kind = v);
+  const terms = $("query").value.trim().toLowerCase().split(/\s+/);
+  const field = $("sort").value;
+  rows = byPack.filter(s => {
+    if (kind && !(kind === "Needs attention" ? protectedSong(s) : s.kind === kind)) return false;
+    const haystack = [s.title, s.artist, s.subtitle, s.path, ...s.movies].join(" ").toLowerCase();
+    return terms.every(term => haystack.includes(term));
+  }).sort((a,b) => sort.compare(a[field], b[field]) || sort.compare(a.title,b.title) || sort.compare(a.path,b.path));
+  const matches = rows.length, withVideo = rows.filter(s => s.video).length;
+  if ($("each").checked) {
+    rows = rows.flatMap(s => s.movies.length ?
+      s.movies.map((file, movieIndex) => ({...s, movieIndex, file, thumb:file})) : [s]);
+  }
+  $("heading").textContent = [root, pack, kind].filter(Boolean).join(" / ") || "All songs";
+  $("total").textContent = pretty(matches) + " of " + pretty(songs.length) + " songs  ·  " +
+    pretty(withVideo) + " with video" + ($("each").checked ? "  ·  " + pretty(rows.length) + " tiles" : "") + (readonly ? "  ·  Read-only" : "");
+  $("empty").hidden = rows.length !== 0;
+  layout(reset);
+}
+async function scan(rescan) {
+  if (scanning) return;
+  scanning = true;
+  $("rescan").disabled = true;
+  try {
+    if (rescan) await request("rescan", {});
+    while (true) {
+      const result = await request("library");
+      if (!result.scanning) {
+        songs = result.songs;
+        readonly = result.readonly;
+        $("warnings").hidden = !result.errors.length;
+        $("warnings").textContent = result.errors.slice(0, 3).join("\n");
+        filter();
+        return;
+      }
+      $("total").textContent = "Scanning folders… " + pretty(result.count);
+      await new Promise(done => setTimeout(done, 500));
+    }
+  } catch (e) {
+    $("warnings").hidden = false;
+    $("warnings").textContent = e.message + " Check the launcher and rescan.";
+  } finally {
+    scanning = false;
+    $("rescan").disabled = false;
+  }
+}
+$("rescan").onclick = () => scan(true);
+$("clear").onclick = () => { root = kind = pack = $("query").value = ""; filter(); };
+$("each").onchange = $("query").oninput = $("sort").onchange = () => filter();
+$("size").oninput = () => layout(false);
+viewport.onscroll = paint;
+new ResizeObserver(() => layout(false)).observe(viewport);
+
+const dialog = $("editor"), video = $("video"), audio = $("audio");
+let edit = null;
+function status(text, busy = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("busy", busy);
+}
+function warn(text) {
+  $("alert").hidden = !text;
+  $("alert").textContent = text;
+}
+async function task(message, work, write = false) {
+  const session = edit;
+  if (!session) return;
+  if (session.busy) { warn("Please wait for the current operation to finish."); return; }
+  session.busy = true;
+  session.writing = write;
+  warn("");
+  status(message, true);
+  $("close").disabled = write;
+  for (const id of ["render", "install", "undo", "upload"]) $(id).disabled = true;
+  try {
+    const summary = await work(session);
+    if (session === edit) status(summary || "Ready.");
+  } catch (e) {
+    if (session === edit) {
+      warn(e.message);
+      status("Could not finish. Check the message above and retry.");
+    }
+  } finally {
+    if (session === edit) {
+      session.busy = session.writing = false;
+      for (const id of ["close", "install", "undo", "upload"]) $(id).disabled = false;
+      $("render").disabled = !valid();
+    }
+  }
+}
+function sourceButton(image, title, desc, load) {
+  const button = node("button", undefined, "source");
+  button.type = "button";
+  const img = node("img");
+  img.src = image;
+  img.alt = "";
+  const caption = node("span");
+  caption.append(node("b", title), node("small", desc));
+  button.title = title + "\n" + desc;
+  button.append(img, caption);
+  button.onclick = () => load(button);
+  return button;
+}
+function openEditor(song) {
+  edit = {song, detail:{}, source:null, cut:null, busy:false, playing:false};
+  $("songName").textContent = [song.title, song.artist].filter(Boolean).join("  ·  ");
+  $("where").textContent = song.path + " / " + song.chart;
+  $("terms").value = [song.artist, song.title, song.subtitle, "MV"].filter(Boolean).join(" ");
+  $("matches").replaceChildren();
+  $("current").replaceChildren();
+  $("undo").hidden = $("review").hidden = true;
+  $("trim").disabled = $("play").disabled = true;
+  $("sourceLabel").textContent = $("length").textContent = "";
+  $("intro").hidden = false;
+  $("clock").textContent = "0:00.0";
+  $("music").checked = $("fade").checked = true;
+  $("upload").value = "";
+  const choices = song.movies.map((file, index) => ({file, index}));
+  choices.sort((a,b) => Number(b.file === song.video) - Number(a.file === song.video));
+  for (const {file,index} of choices) {
+    $("current").append(sourceButton(thumb(song,index), file,
+      file === song.video ? "Active movie · Preview or recut" : "Other movie in folder",
+      button => loadSource("local", {index}, file, button)));
+  }
+  const info = [song.note, song.block, song.history && "Script log · " + song.history].filter(Boolean);
+  $("summary").textContent = info.join("\n");
+  dialog.showModal();
+  dialog.scrollTop = document.querySelector(".sources").scrollTop = 0;
+  task("Reading song audio…", async session => {
+    const detail = await request("detail", {song:song.id});
+    if (edit !== session) return;
+    session.detail = detail;
+    $("music").disabled = !detail.audio;
+    $("music").checked = !!detail.audio;
+    if (detail.audio) audio.src = "media/" + detail.audio;
+    if (detail.music_error) warn(detail.music_error);
+    if (detail.duration) info.unshift("Song " + time(detail.duration) + " · " + song.music);
+    if (Math.abs(Number(song.offset)) >= 0.1) info.push("Chart offset " + Number(song.offset) + " s. Preview approximates beat zero.");
+    $("summary").textContent = info.join("\n");
+    $("undo").hidden = !detail.backup || readonly;
+    if (detail.backup && detail.backup.state !== "installed") warn("Interrupted operation. Use Undo to restore the previous version.");
+    return "Choose an existing movie, search YouTube, paste a link or open a local file.";
+  }).then(() => {
+    if (song.file && edit?.song === song && !edit.busy)
+      loadSource("local", {index:song.movieIndex}, song.file,
+        $("current").querySelectorAll("button")[choices.findIndex(c => c.file === song.file)]);
+  });
+}
+function stop() {
+  video.pause();
+  audio.pause();
+  if (edit) edit.playing = false;
+  $("play").textContent = "▶  Play cut";
+}
+dialog.oncancel = e => { if (edit?.writing) e.preventDefault(); };
+$("close").onclick = () => dialog.close();
+dialog.onclose = () => {
+  stop();
+  edit = null;
+  for (const el of [video,audio]) {
+    el.removeAttribute("src");
+    el.load();
+  }
+};
+
+function loadSource(action, args, label, button) {
+  task(action === "youtube" ? "Downloading selected video and preparing a preview…" : "Preparing preview…", async session => {
+    stop();
+    const source = await request(action, args instanceof File ? args : {song:session.song.id, ...args});
+    if (edit !== session) return;
+    session.source = source;
+    session.label = label;
+    session.previewCut = false;
+    for (const el of document.querySelectorAll(".source")) el.classList.toggle("on", el === button);
+    $("intro").hidden = true;
+    $("trim").disabled = false;
+    $("sourceLabel").textContent = label + " · " + source.width + " × " + source.height + " · " + time(source.duration);
+    video.src = "media/" + source.preview;
+    video.muted = true;
+    for (const field of ["in","out","start","end"]) $(field).max = Math.floor(10 * source.duration) / 10;
+    resetTrim();
+    if (window.innerWidth < 731) document.querySelector(".player").scrollIntoView();
+    return "Scrub the movie, then use Set here for either endpoint. Times are in seconds.";
+  });
+}
+$("upload").onchange = () => {
+  const file = $("upload").files[0];
+  if (file) loadSource("upload", file, file.name);
+  $("upload").value = "";
+};
+$("searchForm").onsubmit = e => {
+  e.preventDefault();
+  const query = $("terms").value.trim();
+  if (/^https?:\/\//i.test(query)) return loadSource("youtube", {url:query}, query);
+  task("Searching YouTube…", async session => {
+    const results = await request("search", {query, song:session.song.id});
+    if (session !== edit) return;
+    $("matches").replaceChildren();
+    for (const item of results) {
+      const url = "https://www.youtube.com/watch?v=" + item.id;
+      const detail = [time(item.duration), ...item.flags, item.channel].filter(Boolean).join(" · ");
+      $("matches").append(sourceButton("https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg",
+        item.title, detail, button => loadSource("youtube", {url}, item.title + " [" + item.id + "]", button)));
+    }
+    return results.length ? "Select a result to download and preview it. Check the artist and song version." :
+      "No matches. Edit the search or paste a video link.";
+  });
+};
+
+const start = () => $("start").valueAsNumber, end = () => $("end").valueAsNumber;
+function valid() {
+  return !!edit?.source && start() >= 0 && end() <= edit.source.duration && end() - start() >= 0.099999;
+}
+function resetTrim() {
+  $("start").value = 0;
+  const target = edit.detail.duration ? edit.detail.duration + 2 : edit.source.duration;
+  $("end").value = Math.floor(10 * Math.min(target, edit.source.duration)) / 10;
+  changed("start");
+}
+function changed(endpoint) {
+  stop();
+  if (edit.previewCut) {
+    edit.previewCut = false;
+    video.src = "media/" + edit.source.preview;
+  }
+  edit.cut = null;
+  $("review").hidden = true;
+  const a = start(), b = end(), duration = edit.source.duration;
+  $("in").value = a;
+  $("out").value = b;
+  const ok = valid();
+  $("render").disabled = !ok || edit.busy;
+  $("play").disabled = !ok;
+  const difference = edit.detail.duration - (b - a);
+  $("length").textContent = ok ?
+    time(b-a) + " selected  ·  " + (difference > 0.1 ? difference.toFixed(1) + " s shorter than the song" :
+      "Default is 0 to song length + 2 s, capped at source end.") :
+    "Choose at least 0.1 s inside the source, with the end after the start.";
+  $("length").classList.toggle("warn", !ok || difference > 0.1);
+  $("selection").style.marginLeft = (ok ? a * 100 / duration : 0) + "%";
+  $("selection").style.width = (ok ? (b-a) * 100 / duration : 0) + "%";
+  if (ok && endpoint) video.currentTime = endpoint === "end" ? Math.max(a,b-0.05) : a;
+}
+$("reset").onclick = resetTrim;
+$("fade").onchange = () => changed("start");
+for (const [id,slider,mark] of [["start","in","from"],["end","out","to"]]) {
+  $(id).oninput = () => changed(id);
+  $(slider).oninput = () => {$(id).value = $(slider).value; changed(id);};
+  $(mark).onclick = () => {
+    const t = video.currentTime + (edit.previewCut ? start() : 0);
+    $(id).value = Math.min(Math.round(t*10)/10, Number($(id).max));
+    changed(id);
+  };
+}
+
+function syncMusic() {
+  if (!edit?.playing || !$("music").checked || !edit.detail.audio) return audio.pause();
+  const offset = Number(edit.song.offset) || 0;
+  const elapsed = video.currentTime - (edit.previewCut ? 0 : start()) - offset;
+  if (elapsed < 0 || elapsed >= edit.detail.duration) return audio.pause();
+  if (Math.abs(audio.currentTime - elapsed) > 0.15) audio.currentTime = elapsed;
+  if (audio.paused && !video.paused && video.readyState >= 3) {
+    audio.play().catch(error => {
+      if (error.name === "AbortError") return;
+      $("music").checked = false;
+      warn("Song audio could not start. Enable it to retry.");
+    });
+  }
+}
+$("music").onchange = syncMusic;
+$("play").onclick = async () => {
+  if (edit.playing) return stop();
+  video.muted = true;
+  video.currentTime = edit.previewCut ? 0 : start();
+  edit.playing = true;
+  $("play").textContent = "■  Stop cut";
+  try {
+    await video.play();
+    syncMusic();
+  } catch (e) {
+    stop();
+    warn(e.message);
+  }
+};
+video.onwaiting = video.onseeking = () => audio.pause();
+video.onplaying = syncMusic;
+video.onpause = () => audio.pause();
+video.onended = stop;
+video.ontimeupdate = () => {
+  if (!edit?.source) return;
+  const t = video.currentTime + (edit.previewCut ? start() : 0);
+  $("clock").textContent = time(t) + " / " + time(edit.source.duration);
+  if (!edit.playing) return;
+  if (t >= end() || t < start() - 0.05) stop();
+  else syncMusic();
+};
+video.onerror = () => {
+  if (edit && video.hasAttribute("src")) warn("The browser could not play this movie. Try another source or reload the song.");
+};
+
+$("render").onclick = () => task("Encoding and verifying a silent MP4…", async session => {
+  stop();
+  const data = {song:session.song.id,key:session.source.key,start:start(),end:end(),
+                fade:$("fade").checked,source:session.label};
+  const result = await request("render",data);
+  if (edit !== session) return;
+  if (data.start !== start() || data.end !== end() || data.fade !== $("fade").checked)
+    return "The trim changed during encoding. Prepare the new cut to review it.";
+  session.cut = result;
+  session.previewCut = true;
+  $("review").hidden = false;
+  $("export").href = "export/" + result.clip;
+  const canWrite = !readonly && !session.song.block && !!session.detail.audio;
+  $("install").hidden = !canWrite;
+  $("change").textContent = "Verified MP4 · " + time(result.duration) + " · " + (result.size / 1048576).toFixed(1) +
+    " MiB · " + (canWrite ? "Install will update " + session.song.chart + " for every difficulty and preserve the original movie." :
+    (session.song.block || (readonly ? "Read-only session." : "Song audio unavailable.")) + " Export only.");
+  video.src = "media/" + result.clip;
+  video.muted = true;
+  $("review").scrollIntoView({block:"nearest"});
+  return "The player now shows the finished cut. " + (canWrite ? "Save a copy or review installation." : "Use Save MP4 to download it.");
+});
+function writeSong(action) {
+  const s = edit.song;
+  const description = action === "undo" ?
+    "Restore the previous chart and remove its unchanged, managed replacement video?" :
+    "Install this silent cut for every difficulty? The original movie stays in place. A backup of " + s.chart +
+    " will be saved under StepMania-Video-Backups/.\n\n" +
+    (end()-start() < edit.detail.duration - 0.1 ? "This clip ends before the song does.\n\n" : "");
+  if (!confirm(description + "\n" + s.path + "\n\nClose StepMania before continuing.")) return;
+  task("Verifying and updating this song…", async session => {
+    stop();
+    const updated = await request(action, {song:s.id,stamp:s.stamp,ref:session.cut?.ref,confirm:true});
+    songs = songs.map(item => item.id === s.id ? updated : item);
+    filter(false);
+    dialog.close();
+    $("warnings").textContent = (action === "undo" ? "Restored " : "Installed video for ") + s.path +
+      ". Use Reload Songs/Courses in StepMania to check the result.";
+    $("warnings").hidden = false;
+  }, true);
+}
+$("install").onclick = () => writeSong("install");
+$("undo").onclick = () => writeSong("undo");
+scan(false);
