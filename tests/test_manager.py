@@ -269,6 +269,10 @@ class Library(unittest.TestCase):
                 source = reply.read()
                 self.assertIn(marker, source)
                 self.assertIn(b"function chartTiming", source)
+        with urllib.request.urlopen(url + "clap.ogg") as reply:
+            self.assertEqual(reply.headers.get_content_type(), "audio/ogg")
+            self.assertEqual(hashlib.sha256(reply.read()).hexdigest(),
+                             "4a919e47575c18044d90a8621e689ecdd29fc1b7bb5383286581e52bc0789fdd")
         # A partial upgrade must still serve working tab controls.
         partial = self.cache / "partial"
         partial.mkdir()

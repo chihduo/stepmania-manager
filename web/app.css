@@ -138,7 +138,7 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #layoutInfo{color:var(--soft);font-variant-numeric:tabular-nums}
 #chartLayouts:not([hidden])~#chartStage{--layout-height:48px}
 #chartInfo,#chartClock{color:var(--soft);font-size:13px}
-#chartMessage:not(:empty),#footingError:not(:empty){padding:12px 0 0;color:var(--warn)}
+#chartMessage:not(:empty),#clapError:not(:empty),#footingError:not(:empty){padding:12px 0 0;color:var(--warn)}
 #footingNotice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;margin-top:10px;border-radius:8px;color:var(--green);background:var(--pale);font-size:13px}
 #footingNotice.blocked{color:var(--warn);background:#fff0d9}
 #footingNote{flex:1 1 240px}
@@ -172,6 +172,8 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #coaching,#beatInfo{inset:auto 0 0;padding:30px 5px 10px;color:#cfdfeb;background:linear-gradient(transparent,#0c1729bd);font-variant-numeric:tabular-nums}
 #coaching.warn{color:#ffce94}
 .chartBar{gap:10px}
+.clapOption{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
+.clapOption input{width:16px;height:16px;margin:0}
 #chartPlay{width:100px}
 #chartClock{white-space:nowrap}
 #chartSeek{flex:1;min-width:0;margin:0 4px}
@@ -197,7 +199,8 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   .studioTop strong:before{display:none}
   #resetView{font-size:11px;padding:4px 6px}
   #coaching,#beatInfo{font-size:11px}
-  #chartSeek{order:-1;flex:1 0 95%;margin:5px 0}
+  #chartSeek{order:-2;flex:1 0 calc(100% - 90px);margin:5px 0}
+  .clapOption{order:-1}
   #chartClock{margin-left:auto;font-size:12px}
   .dialogHeader #where{max-height:38px;overflow:auto}
   #chartPlay,#firstStep{width:auto;padding:7px 9px}

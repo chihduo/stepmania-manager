@@ -251,7 +251,7 @@ async function testChartPreview() {
   await evaluate("$('chartChoice').selectedIndex=2; $('chartChoice').dispatchEvent(new Event('change'))");
   await waitFor(planned);
   assert.ok(await evaluate("$('chartLayouts').hidden"));
-  assert.ok(await evaluate("$('chartMessage').textContent.includes('silently') && $('where').textContent.endsWith('Inactive.sm')"));
+  assert.ok(await evaluate("$('chartMessage').textContent.includes('without music') && $('where').textContent.endsWith('Inactive.sm')"));
   assert.ok(await evaluate("!$('chartAudio').hasAttribute('src') && $('chartInfo').textContent==='7 notes'"));
   // Beat 1 starts at .75, hits at 1.25, and ends at 1.50. Beat 2 warps to 3.
   for (const [t, beat] of [[.5, '0.5'], [1, '1.0'], [1.4, '1.0'], [2.25, '3.5']]) {
@@ -267,6 +267,39 @@ async function testChartPreview() {
   const after = await evaluate(state);
   assert.deepEqual(after.slice(0,3), before.slice(0,3));
   assert.ok(Math.abs(after[3]-before[3])<.1 && Math.abs(after[4]-before[4])<.05);
+}
+
+async function testClaps() {
+  assert.ok(await evaluate("!$('chartClaps').checked"));
+  // Observe the real Web Audio calls, including the decoded StepMania buffer.
+  await evaluate(`{
+    const prototype = AudioBufferSourceNode.prototype, start = prototype.start;
+    window.clapStarts = [];
+    prototype.start = function(when) {
+      const song = $('chartAudio');
+      clapStarts.push({position:song.currentTime+(when-this.context.currentTime)*song.playbackRate,
+        duration:this.buffer.duration, pitch:this.playbackRate.value});
+      return start.call(this, when);
+    };
+    window.restoreClapTest = () => { prototype.start = start; };
+  }`);
+  await clickButton("chartClaps");
+  await clickButton("chartPlay");
+  await waitFor("$('chartAudio').currentTime>1.85");
+  await evaluate("$('chartPlay').click()");
+  assert.equal(await evaluate("clapStarts.length"), 2, "One clap for the jump and one for the hold head");
+  await evaluate("$('chartSeek').value=2; $('chartSeek').dispatchEvent(new Event('input'));" +
+    "$('chartRate').value='0.5'; $('chartRate').dispatchEvent(new Event('change')); $('chartPlay').click()");
+  await waitFor("$('chartAudio').currentTime>2.92");
+  await evaluate("$('chartClaps').click()");
+  await waitFor("$('chartAudio').currentTime>3.45");
+  const sounds = await evaluate("clapStarts");
+  assert.equal(sounds.length, 3, "No clap for the hold tail, mine or disabled row");
+  for (const [i, at] of [1.25, 1.75, 2.25].entries()) {
+    assert.ok(Math.abs(sounds[i].position-at)<.045, JSON.stringify(sounds));
+    assert.ok(Math.abs(sounds[i].duration-.214)<.005 && sounds[i].pitch===1);
+  }
+  await evaluate("restoreClapTest()");
 }
 
 async function testChartShortcut(eachMovie) {
@@ -297,8 +330,7 @@ async function testChartShortcut(eachMovie) {
     await waitFor("!edit.busy && edit.source && video.readyState>=2");
     assert.ok(await evaluate("edit.label===rows[1].file && !songSeek.disabled"));
   } else {
-    await evaluate("$('chartPlay').click()");
-    await waitFor("!$('chartAudio').paused");
+    await testClaps();
   }
   await clickButton("close");
   await waitFor("!edit && $('chartAudio').paused && !$('chartAudio').hasAttribute('src')");

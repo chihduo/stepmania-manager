@@ -1,7 +1,74 @@
+// Schedule short, overlapping sounds on the audio clock. Reuse the decoded
+// StepMania sample and never change its pitch with the song playback rate.
+function createClapAssist(toggle) {
+  let context, output, loading, sample;
+  let next = 0, from = 0;
+  const active = new Set();
+
+  function reset(second = 0) {
+    for (const sound of active) sound.stop();
+    active.clear();
+    next = 0;
+    from = second;
+  }
+
+  // Both enabling claps and starting playback are user gestures, so either
+  // can unlock audio in browsers that initially suspend an AudioContext.
+  async function enable() {
+    if (!toggle.checked) return;
+    $("clapError").textContent = "";
+    try {
+      if (!context) {
+        context = new AudioContext({latencyHint:"interactive"});
+        output = context.createGain();
+        output.gain.value = .65;
+        output.connect(context.destination);
+      }
+      if (context.state !== "running") await context.resume();
+      loading ??= fetch("clap.ogg").then(response => {
+        if (!response.ok) throw Error("The StepMania clap file could not be loaded.");
+        return response.arrayBuffer();
+      }).then(bytes => context.decodeAudioData(bytes));
+      sample = await loading;
+    } catch (error) {
+      loading = null;
+      if (!toggle.checked) return;
+      toggle.checked = false;
+      reset();
+      $("clapError").textContent = "Claps unavailable. " + error.message;
+    }
+  }
+
+  function schedule(p, second) {
+    if (!toggle.checked || !sample || context.state !== "running") return;
+    const now = context.currentTime;
+    const until = Math.min(p.duration, second + .12 * p.rate);
+    while (next < p.clapTimes.length && p.clapTimes[next] <= until) {
+      const hit = p.clapTimes[next++];
+      const delay = (hit - second) / p.rate;
+      // Do not burst through skipped rows after seeking or a long frame.
+      if (hit < from || delay < -.03) continue;
+      const sound = context.createBufferSource();
+      sound.buffer = sample;
+      sound.connect(output);
+      sound.onended = () => active.delete(sound);
+      active.add(sound);
+      sound.start(now + Math.max(0, delay));
+    }
+  }
+
+  return {enable, reset, schedule};
+}
+
 function createChartPreview() {
   const choice = $("chartChoice"), panel = $("chartPanel"), bar = panel.querySelector(".chartBar");
   const music = $("chartAudio"), seek = $("chartSeek"), rate = $("chartRate");
   const canvas = $("dancer");
+  const clapToggle = $("chartClaps"), claps = createClapAssist(clapToggle);
+  clapToggle.onchange = () => {
+    claps.reset(current?.field ? position(current) : 0);
+    claps.enable();
+  };
   const layouts = $("chartLayouts"), layoutButtons = layouts.querySelectorAll("button");
   const initialView = {azimuth:0, elevation:Math.PI/4, zoom:1};
   const style = $("footingStyle"), moveDialog = $("moveDialog");
@@ -70,6 +137,7 @@ function createChartPreview() {
   };
 
   function stopPreview() {
+    claps.reset();
     if (current) {
       cancelAnimationFrame(current.animation);
       current.worker?.terminate();
@@ -142,6 +210,10 @@ function createChartPreview() {
       chart = {layout:target, notes, points:source.points};
     }
     const steps = chart.notes.filter(n => n.type !== "Mine");
+    // GameplayAssist plays once per judgable row, including lift, hold and
+    // roll heads. Use the visible layout after AutoGen has removed steps.
+    claps.reset(p.field ? position(p) : 0);
+    p.clapTimes = [...new Set(steps.map(note => note.second))];
     p.field = new Field($("notes"), chart, p.timing);
     p.chart = chart;
     p.first = Math.max(0, steps[0].second - 1);
@@ -193,7 +265,7 @@ function createChartPreview() {
       p.rate = Number(rate.value);
       p.sound = !!chart.audio;
       seek.max = p.duration;
-      $("chartMessage").textContent = chart.music_error ? chart.music_error + " Previewing silently." : "";
+      $("chartMessage").textContent = chart.music_error ? chart.music_error + " Previewing without music." : "";
       $("chartStage").hidden = bar.hidden = false;
       layouts.hidden = !chart.autogen;
       let target = "";
@@ -323,6 +395,11 @@ function createChartPreview() {
       p.offset = p.duration;
       p.playing = false;
     }
+    if (!p.playing || (p.sound && (music.paused || music.seeking || music.readyState < 3))) {
+      claps.reset(second);
+    } else {
+      claps.schedule(p, second);
+    }
     seek.value = second;
     $("chartClock").textContent = time(second) + " / " + time(p.duration);
     $("chartPlay").textContent = p.playing ? "Ⅱ Pause" : "▶ Play";
@@ -338,6 +415,7 @@ function createChartPreview() {
     if (!p?.field) return;
     p.offset = Math.min(p.duration, Math.max(0, second));
     p.started = performance.now();
+    claps.reset(p.offset);
     if (p.sound) music.currentTime = p.offset;
     refresh(p);
   }
@@ -348,6 +426,7 @@ function createChartPreview() {
     if (!p?.field) return;
     p.offset = position(p);
     p.started = performance.now();
+    claps.reset(p.offset);
     music.playbackRate = p.rate = Number(rate.value);
   };
   $("chartPlay").onclick = () => {
@@ -360,6 +439,7 @@ function createChartPreview() {
     } else {
       if (music.ended || position(p) >= p.duration) setPosition(0);
       p.started = performance.now();
+      claps.enable();
       p.playing = true;
       if (p.sound) music.play().catch(error => {
         if (current !== p || error.name === "AbortError" || !p.sound) return;
@@ -370,6 +450,9 @@ function createChartPreview() {
     }
     refresh(p);
   };
+  music.onwaiting = () => {
+    if (current?.sound) claps.reset(music.currentTime);
+  };
   music.onended = () => {
     if (!current?.sound) return;
     current.playing = false;
@@ -379,7 +462,7 @@ function createChartPreview() {
     const p = current;
     if (!p?.sound || !music.error) return;
     p.sound = false;
-    $("chartMessage").textContent = "Cannot play this audio. Previewing silently.";
+    $("chartMessage").textContent = "Cannot play this audio. Previewing without music.";
     setPosition(seek.valueAsNumber);
   };
   music.onloadedmetadata = () => {

@@ -1,4 +1,4 @@
-"""Exercise a packaged manager in Chrome using only disposable song folders."""
+"""Exercise the manager in Chrome using only disposable song folders."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -19,7 +19,7 @@ def fixtures(game):
         b"#TITLE:Test Song;\r\n#SUBTITLE:Club Mix;\r\n#ARTIST:Demo;\r\n#MUSIC:test.mp3;\r\n#OFFSET:0.250;\r\n"
         b"#BGCHANGES:0=demo.mp4=1=0=0=0;\r\n#BPMS:0=120,8=150;\r\n"
         b"#NOTEDATA:;\r\n#STEPSTYPE:dance-single;\r\n#DIFFICULTY:Easy;\r\n#METER:3;\r\n"
-        b"#NOTES:\r\n0000\r\n0000\r\n0000\r\n1000\r\n,\r\n0200\r\n0001\r\n0300\r\n0010\r\n,"
+        b"#NOTES:\r\n0000\r\n0000\r\n0000\r\n1001\r\n,\r\n0200\r\n0001\r\n030M\r\n0010\r\n,"
         b"\r\n1000\r\n0100\r\n0010\r\n0001\r\n;\r\n"
         b"#NOTEDATA:;\r\n#STEPSTYPE:pump-single;\r\n#DIFFICULTY:Hard;\r\n#METER:7;\r\n"
         b"#OFFSET:-0.2;\r\n#BPMS:0=140;\r\n#NOTES:\r\n10000\r\n00001\r\n01000\r\n00010\r\n,"
@@ -56,15 +56,19 @@ def snapshot(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--online", action="store_true", help="also try a live yt-dlp search and short download")
+    parser.add_argument("--source", action="store_true", help="test the checkout without building a ZIP")
     args = parser.parse_args()
     browser = shutil.which("google-chrome") or shutil.which("chromium")
     if not browser or not shutil.which("node"):
         parser.error("The browser check needs Chrome or Chromium and Node.js.")
     with TemporaryDirectory() as tmp:
         game = Path(tmp) / "Trial Game"
-        with ZipFile(build()) as archive:
-            archive.extractall(game)
-        sys.path.insert(0, str(game / "VideoManager"))
+        if args.source:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        else:
+            with ZipFile(build()) as archive:
+                archive.extractall(game)
+            sys.path.insert(0, str(game / "VideoManager"))
         import manager
 
         folder = fixtures(game)
@@ -83,7 +87,7 @@ def main():
                 thread.join()
         if snapshot(folder) != original:
             raise RuntimeError("Undo did not restore the original song folder.")
-        print("Packaged browser checks passed. Original file hashes match.")
+        print("Browser checks passed. Original file hashes match.")
 
 
 if __name__ == "__main__":

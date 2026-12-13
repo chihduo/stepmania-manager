@@ -132,6 +132,7 @@
       <span id="layoutInfo" role="status"></span>
     </div>
     <div id="chartMessage" role="status"></div>
+    <div id="clapError" role="alert"></div>
     <div id="footingError" role="alert"></div>
     <div id="footingNotice" hidden>
       <span id="footingNote" role="status"></span>
@@ -159,6 +160,9 @@
     <div class="chartBar" hidden>
       <button class="primary" id="chartPlay">▶ Play</button>
       <button id="firstStep" title="Start just before the first step">First step</button>
+      <label class="clapOption" title="Play StepMania’s clap once per step, including jumps">
+        <input type="checkbox" id="chartClaps" autocomplete="off"> Claps
+      </label>
       <input type="range" id="chartSeek" min="0" max="0" value="0" step="0.01" aria-label="Chart position">
       <span id="chartClock"></span>
     </div>

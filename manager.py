@@ -278,6 +278,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_body(script, "text/javascript; charset=utf-8")
         if path == "dance-worker.js":
             return self.send_body(browser_script(WORKER_SCRIPTS), "text/javascript; charset=utf-8")
+        if path == "clap.ogg":
+            return self.send_file(WEB / "clap.ogg", "audio/ogg")
         if path in ("", "app.css"):
             return self.send_file(WEB / (path or "index.html"))
         if path == "library":

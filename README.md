@@ -50,13 +50,14 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 Click **Charts & dance** on any song tile, including in **Each movie** view. The preview opens directly and the movie loads only if you switch to **Video editor**. You can also reach the preview from the editor’s **Charts & dance** tab. Select a chart and difficulty, then press **Play**. The arrows and the 3D Footnotes dancer follow the selected chart’s local music. Preview works offline, including in read-only mode, and does not change any song or profile files.
 
 - Drag the timeline to inspect any passage, even while paused. **First step** jumps to one second before the first playable note when possible. Drag all the way left to hear the intro.
+- Check **Claps** beside **First step** to hear StepMania’s clap on taps, lifts and the start of holds or rolls. A jump gets one clap. The checkbox starts off and keeps your choice across songs until you reload the page. It also works when the song audio is missing.
 - Change **Speed** from 0.5× to 1.25× to study the same footwork at different speeds. Changing the chart keeps your place in the song.
 - Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right. A small shadow under each raised shoe fades away as the foot lands.
 - Choose **Video editor** to resume editing. Switching views pauses playback. The preview has its own timeline and leaves your video, trim points and editor song position alone.
 
 The preview reads Dance Single, Dance Double, Pump Single and Pump Double charts in SM and SSC files, including alternate files in the same folder. It uses the chart offset, BPM changes, stops, delays, warps and fake regions. Arrows scroll at a constant speed. Visual modifiers, keysound playback and legacy negative BPM tricks are outside this preview.
 
-Footnotes plans the steps when you select a chart. You can review the arrows during planning. If the bot cannot plan a route, the chart stays available. Missing local music gives a silent preview. Footnotes shows one suggested way to play a chart and may flag moves that exceed its speed limit.
+Footnotes plans the steps when you select a chart. You can review the arrows during planning. If the bot cannot plan a route, the chart stays available. If the local music is missing, the preview still runs and optional claps follow the chart. Footnotes shows one suggested way to play a chart and may flag moves that exceed its speed limit.
 
 ### Preview a Pump chart on a DDR pad
 
@@ -122,7 +123,9 @@ The application starts in `manager.py`. The song scanner is in `catalog.py`. The
 
 From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. The ZIP includes the offline Footnotes runtime and license notices. Song packs, saved data and development materials stay out of the ZIP.
 
-Use `python3 tools/browser_smoke.py` for the optional packaged browser test. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, previews real Footnotes poses and silent charts, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
+Use `python3 tools/browser_smoke.py --source` to test the checkout directly. Omit `--source` to build and test the portable ZIP. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, previews real Footnotes poses and silent charts, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
+
+The preview uses an unmodified copy of StepMania’s [GameplayAssist clap.ogg](https://github.com/chihduo/stepmania/blob/599108fe90bc83d7490349ef02399f793c54b3e9/Themes/_fallback/Sounds/GameplayAssist%20clap.ogg) at web/clap.ogg. The StepMania license notice is in web/footnotes/StepMania-LICENSE.txt.
 
 ### Footnotes integration
 
