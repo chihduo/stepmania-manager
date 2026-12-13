@@ -49,7 +49,7 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 
 Click **Charts & dance** on any song tile, including in **Each movie** view. The preview opens directly and the movie loads only if you switch to **Video editor**. You can also reach the preview from the editor’s **Charts & dance** tab. Select a chart and difficulty, then press **Play**. The arrows and the 3D Footnotes dancer follow the selected chart’s local music. Preview works offline, including in read-only mode, and does not change any song or profile files.
 
-- Drag the timeline to inspect any passage, even while paused. **First step** jumps to one second before the first playable note when possible. Drag all the way left to hear the intro.
+- **Charts & dance** opens paused at **0:00.0** each time, including when you return from **Video editor**. Drag the timeline to inspect any passage, or click **First step** to jump to one second before the first playable note when possible.
 - Check **Claps** beside **First step** to hear StepMania’s clap on taps, lifts and the start of holds or rolls. A jump gets one clap. The checkbox starts off and keeps your choice across songs until you reload the page. It also works when the song audio is missing.
 - Change **Speed** from 0.5× to 1.25× to study the same footwork at different speeds. Changing the chart keeps your place in the song.
 - Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right. A small shadow under each raised shoe fades away as the foot lands.

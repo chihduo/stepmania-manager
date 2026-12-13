@@ -241,6 +241,13 @@ async function testPumpLayouts() {
   assert.ok(await evaluate("$('chartSeek').valueAsNumber>2.8 && $('chartInfo').textContent==='8 notes' && $('layoutInfo').textContent.includes('10 panels')"));
 }
 
+async function assertChartStart() {
+  await waitFor("$('chartAudio').readyState >= 2 && !$('chartAudio').seeking");
+  assert.deepEqual(await evaluate("[$('chartAudio').paused, $('chartAudio').currentTime, $('chartSeek').valueAsNumber]"),
+    [true, 0, 0]);
+  assert.ok(await evaluate("$('chartClock').textContent.startsWith('0:00.0 / ')"));
+}
+
 async function testChartPreview() {
   const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
   const before = await evaluate(state);
@@ -252,8 +259,7 @@ async function testChartPreview() {
   assert.equal(await evaluate("$('chartChoice').options.length"), 5);
   assert.ok(await evaluate("$('chartLayouts').hidden"));
   assert.ok(await evaluate("$('chartChoice').selectedOptions[0].text.includes('Dance Single · Easy 3')"));
-  // First playable step at beat 3, 120 BPM and +0.25 offset. Allow one second of lead-in.
-  assert.ok(await evaluate("Math.abs($('chartAudio').currentTime-.25)<.02"));
+  await assertChartStart();
   await evaluate("window.noteImage=$('notes').toDataURL(); window.poseImage=$('dancer').toDataURL()");
   assert.ok(await evaluate("poseImage.length>10000 && noteImage.length>1000"));
   await evaluate("$('chartSeek').value=2.05;$('chartSeek').dispatchEvent(new Event('input'))");
@@ -267,11 +273,13 @@ async function testChartPreview() {
     "$('footingStyle').value=value; $('footingStyle').dispatchEvent(new Event('change'));}");
   await waitFor(planned);
   assert.ok(await evaluate("!$('chartAudio').paused && $('chartAudio').currentTime>2.25 && $('chartAudio').playbackRate===.5"));
+  // Only First step skips to one second before the first note at 1.25 s.
   await evaluate("$('chartPlay').click(); $('firstStep').click()");
   await waitFor("$('chartAudio').paused && Math.abs($('chartSeek').valueAsNumber-.25)<.02");
   await evaluate("$('chartChoice').selectedIndex=1; $('chartChoice').dispatchEvent(new Event('change'))");
   await waitFor(planned);
   assert.ok(await evaluate("$('beatInfo').textContent.includes('140 BPM') && $('chartInfo').textContent==='8 notes'"));
+  assert.equal(await evaluate("$('chartSeek').valueAsNumber"), .25, "Changing charts keeps your place");
   await clickButton("movePrefs");
   assert.ok(await evaluate("$('swing').disabled && $('crossed').disabled && !$('bracket').disabled"));
   await clickButton("cancelMoves");
@@ -352,11 +360,17 @@ async function testChartShortcut(eachMovie) {
   assert.ok(await evaluate("dialog.open && $('videoPanel').hidden && $('chartTab').getAttribute('aria-pressed')==='true'"));
   assert.ok(await evaluate("!edit.source && !audio.hasAttribute('src') && !video.hasAttribute('src')"));
   assert.equal(await evaluate(loads), before);
+  await assertChartStart();
   if (eachMovie) {
     assert.ok(await evaluate("edit.song.file===rows[1].file"));
+    await evaluate("$('chartSeek').value=2; $('chartSeek').dispatchEvent(new Event('input'))");
+    await waitFor("!$('chartAudio').seeking && $('chartAudio').currentTime===2");
     await clickButton("videoTab");
     await waitFor("!edit.busy && edit.source && video.readyState>=2");
     assert.ok(await evaluate("edit.label===rows[1].file && !songSeek.disabled"));
+    await clickButton("chartTab");
+    await waitFor(planned);
+    await assertChartStart();
   } else {
     await testClaps();
   }

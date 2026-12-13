@@ -269,11 +269,6 @@ function createChartPreview() {
     style.disabled = $("movePrefs").disabled = true;
   }
 
-  function close() {
-    if (edit && current?.field) edit.chartTime = position(current);
-    stopPreview();
-  }
-
   async function loadChoices() {
     const pending = current = {};
     choice.replaceChildren();
@@ -305,7 +300,7 @@ function createChartPreview() {
       choice.value = edit.chartKey || preferred.key;
       if (!choice.value) choice.selectedIndex = 0;
       choice.disabled = false;
-      loadChart(edit.chartTime);
+      loadChart();
     } catch (error) {
       if (current === pending) $("chartMessage").textContent = error.message;
     }
@@ -356,7 +351,7 @@ function createChartPreview() {
   };
 
   choice.onchange = () => loadChart(current?.field ? position(current) : undefined);
-  async function loadChart(start) {
+  async function loadChart(start = 0) {
     stopPreview();
     const p = current = {view:{...initialView}, playing:false, ready:false};
     $("chartMessage").textContent = "Reading steps and music…";
@@ -399,7 +394,7 @@ function createChartPreview() {
         music.src = "media/" + chart.audio;
         music.playbackRate = p.rate;
       }
-      setPosition(start ?? p.first);
+      setPosition(start);
       style.disabled = $("movePrefs").disabled = false;
       prepareDancer(p);
     } catch (error) {
@@ -617,5 +612,5 @@ function createChartPreview() {
     sample(current);
   }, {passive:false});
 
-  return {open:loadChoices, close};
+  return {open:loadChoices, close:stopPreview};
 }
