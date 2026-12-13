@@ -8,6 +8,7 @@ import sqlite3
 import threading
 
 ROOTS = ("Songs", "Songs 2")
+DUPLICATE = "Both roots contain this pack and song path."
 CHARTS = (".ssc", ".sma", ".sm", ".dwi", ".bms", ".bme", ".bml", ".pms", ".ksf")
 MOVIES = set(".avi .f4v .flv .mkv .mp4 .mpeg .mpg .mov .ogv .webm .wmv".split())
 IMAGES = set(".png .jpg .jpeg .bmp .gif .webp".split())
@@ -235,7 +236,10 @@ class Catalog:
 
     def update(self, folder):
         song = describe(folder, *listing(folder))
-        song["history"] = self.items.get(song["id"], {}).get("history")
+        previous = self.items.get(song["id"], {})
+        song["history"] = previous.get("history")
+        if previous.get("block") == DUPLICATE:
+            song["block"] = previous["block"]
         self.items = {**self.items, song["id"]: song}
         return song
 
@@ -279,7 +283,7 @@ class Catalog:
                         relative = (pack.name, folder.name)
                         other = seen.setdefault(str(relative).casefold(), song)
                         if other is not song:
-                            other["block"] = song["block"] = "Both roots contain this pack and song path."
+                            other["block"] = song["block"] = DUPLICATE
                         result[song["id"]] = song
                         self.info["count"] = len(result)
                     except (ValueError, OSError) as error:

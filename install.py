@@ -103,6 +103,8 @@ def install(catalog, song, clip, details):
 def undo(catalog, song):
     folder = catalog.folder(song)
     journal, record = latest(catalog, song)
+    if record and record.get("kind") == "chart":
+        raise ValueError("Undo the latest chart save in Edit charts first.")
     if not record or record["path"] != song["path"] or record["chart"] != song["chart"]:
         raise ValueError("No matching backup for this chart.")
     name = "vm-" + journal.stem.split("-")[1] + ".mp4"

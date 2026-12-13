@@ -5,7 +5,7 @@ const [browser, url, localFile, mode] = process.argv.slice(2);
 const chrome = spawn(browser, [
   "--headless", "--log-level=3", "--user-data-dir=" + process.cwd() + "/profile", "--remote-debugging-pipe",
   "--disable-background-networking", "--no-first-run", "--no-default-browser-check",
-  "--disable-extensions", "--disable-component-update", "--disable-sync", "--disable-gpu",
+  "--disable-extensions", "--disable-component-update", "--disable-sync", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
   "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" + (mode === "online" ? ", EXCLUDE i.ytimg.com" : ""),
   "about:blank"
 ], {stdio:["ignore", "ignore", "inherit", "pipe", "pipe"]});
@@ -244,6 +244,26 @@ async function testSyncCheck() {
   assert.ok(await evaluate("!$('chartAudio').paused"));
   await clickButton("checkSync");
   assert.ok(await evaluate("$('syncReport').hidden"));
+  // Correct the known 80 ms delay in SMEditor, then re-run the existing
+  // audio analysis against the saved file, without rescanning the library.
+  await clickButton("editTab");
+  await waitFor(editorReady);
+  assert.ok(await evaluate("$('chartAudio').paused && !edit.videoStarted"));
+  await evaluate(editorManager + ".beat=12; " + editorManager + ".loadedSM.timingData.setOffset(-.50);" +
+    "document.querySelector('#editSurface iframe').contentWindow.focus()");
+  for (const type of ["keyDown", "keyUp"])
+    await send("Input.dispatchKeyEvent", {type, key:"s", code:"KeyS", modifiers:2, windowsVirtualKeyCode:83});
+  await waitFor(editorReady + " && $('editStatus').textContent.includes('Saved.')");
+  assert.ok(await evaluate("Math.abs(" + editorManager + ".beat-12)<.001"));
+  await clickButton("chartTab");
+  await waitFor(planned);
+  await clickButton("checkSync");
+  await waitFor("$('syncResult').textContent.includes('Taps look in sync')");
+  await clickButton("editTab");
+  await waitFor(editorReady);
+  await clickButton("undoChart");
+  await waitFor(editorReady + " && $('editStatus').textContent.includes('Restored')");
+  assert.ok(await evaluate("Math.abs(" + editorManager + ".loadedSM.timingData.getOffset()+.58)<.00001"));
   await clickButton("close");
   await waitFor("!edit");
   await evaluate("$('clear').click()");
@@ -294,6 +314,51 @@ async function assertChartStart() {
   assert.deepEqual(await evaluate("[$('chartAudio').paused, $('chartAudio').currentTime, $('chartSeek').valueAsNumber]"),
     [true, 0, 0]);
   assert.ok(await evaluate("$('chartClock').textContent.startsWith('0:00.0 / ')"));
+}
+
+const editorReady = "document.querySelector('#editSurface iframe')?.requestSave && !$('saveChart').disabled";
+const editorManager = "document.querySelector('#editSurface iframe').contentWindow.app.chartManager";
+
+async function testChartEditing() {
+  const ready = editorReady, editor = editorManager;
+  await clickSelector(".editShortcut");
+  await waitFor(ready);
+  assert.ok(await evaluate("!edit.videoStarted && $('editChoice').options.length===5"));
+  await waitFor(editor + ".chartAudio.getSongLength()>5.9");
+  const notes = editor + ".loadedChart.getNotedata().length";
+  const count = await evaluate(notes);
+  await evaluate(editor + ".beat=0; document.querySelector('#editSurface iframe').contentWindow.focus()");
+  for (const type of ["keyDown","keyUp"])
+    await send("Input.dispatchKeyEvent", {type, key:"2", code:"Digit2", windowsVirtualKeyCode:50, text:type==="keyDown"?"2":""});
+  assert.equal(await evaluate(notes), count+1);
+  await evaluate("window.oldConfirm=confirm; window.confirm=()=>false; $('chartTab').click(); window.confirm=oldConfirm");
+  assert.ok(await evaluate("!$('editPanel').hidden"), "Declining to discard the edit keeps it open");
+  await clickButton("saveChart");
+  await waitFor(ready + " && $('editStatus').textContent.includes('Saved.')");
+  assert.equal(await evaluate(notes), count+1);
+  await clickButton("chartTab");
+  await waitFor(planned);
+  // The preview omits the mine from its playable note count.
+  assert.equal(await evaluate("$('chartInfo').textContent"), "10 notes");
+  await clickButton("editTab");
+  await waitFor(ready);
+  await clickButton("undoChart");
+  await waitFor(ready + " && $('editStatus').textContent.includes('Restored')");
+  assert.equal(await evaluate(notes), count);
+  await evaluate("$('editChoice').selectedIndex=1; $('editChoice').dispatchEvent(new Event('change'))");
+  await waitFor(ready);
+  assert.equal(await evaluate(editor + ".loadedChart.gameType.id"), "pump-single");
+  await evaluate("$('editDifficulty').value='Challenge'; $('editMeter').value='9'");
+  await clickButton("copyChart");
+  await waitFor(ready + " && $('editChoice').options.length===6");
+  assert.equal(await evaluate(editor + ".loadedChart.difficulty"), "Challenge");
+  await clickButton("undoChart");
+  await waitFor(ready + " && $('editChoice').options.length===5");
+  await evaluate("$('editChoice').selectedIndex=2; $('editChoice').dispatchEvent(new Event('change'))");
+  await waitFor(ready);
+  assert.ok(await evaluate("$('editStatus').classList.contains('warn') && $('where').textContent.endsWith('Inactive.sm')"));
+  await clickButton("close");
+  await waitFor("!edit && !document.querySelector('#editSurface iframe')");
 }
 
 async function testChartPreview() {
@@ -506,6 +571,7 @@ async function test() {
   await waitFor("!edit");
 
   await evaluate("$('clear').click(); $('query').value='test song'; filter()");
+  await testChartEditing();
   await testChartShortcut(false);
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && !songSeek.disabled");

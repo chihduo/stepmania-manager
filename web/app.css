@@ -49,9 +49,13 @@ h1,h2{font-size:23px;letter-spacing:-.5px;overflow-wrap:anywhere}
 .songTile button{display:block;width:100%;padding:0;border:0;border-radius:0;outline-offset:-3px}
 .card{text-align:left}
 .card:hover{background:white}
-.songTile .chartShortcut{display:flex;align-items:center;justify-content:center;gap:7px;height:var(--chart-height);border-top:1px solid #d6ebe5;background:#edf8f5;color:var(--green);font-size:13px}
+.tileActions{display:flex;container-type:inline-size}
+.songTile .editShortcut{border-left:1px solid #cce4de;flex:.8}
+.songTile .chartShortcut{flex:1}
+.songTile .tileActions button{display:flex;align-items:center;justify-content:center;gap:7px;height:var(--chart-height);border-top:1px solid #d6ebe5;background:#edf8f5;color:var(--green);font-size:13px}
 .chartShortcut:before{content:"";border:5px solid transparent;border-right:0;border-left:8px solid currentColor}
-.chartShortcut:hover,.chartShortcut:focus-visible{background:var(--green);color:white}
+.tileActions button:hover,.tileActions button:focus-visible{background:var(--green);color:white}
+@container(max-width:224px){.songTile .tileActions button{font-size:11px}.chartShortcut:before{display:none}}
 .art{display:flex;position:relative;align-items:center;justify-content:center;overflow:hidden;aspect-ratio:16/9;background:#e2e8ef;color:#5e6c80;font-size:12px}
 .art img{display:block;width:100%;height:100%;object-fit:cover}
 .art .tag{position:absolute;left:8px;bottom:8px;color:white;background:#132036dc;border-radius:5px;padding:3px 7px;font-weight:550;font-size:11px}
@@ -120,7 +124,7 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 @media(max-width:950px){main{grid-template-columns:179px minmax(0,1fr)}.brand span{display:none}.sources,.edit{padding:14px}.controls{gap:7px}.tools{padding:14px}.size input[type=range]{width:60px}#viewport{padding:1px 14px 15px}.row{flex-wrap:wrap}.source img{width:65px}}
 @media(max-width:730px){header{flex-wrap:wrap;padding:10px 14px;gap:8px}.search{width:100%;order:3}.brand span{display:block;font-size:14px}.brand{font-size:15px;gap:6px}main{display:flex;flex-direction:column}aside{display:flex;gap:10px;border-bottom:1px solid var(--line);padding:6px;flex-shrink:0}aside h3{display:none}nav{display:flex;gap:4px}nav button{white-space:nowrap;flex-shrink:0;width:auto;font-size:12px;gap:5px;padding:5px 8px}nav+nav{border-left:1px solid var(--line);padding-left:8px}.library{flex:1}.columns{display:block}.sources{max-height:none}#matches{max-height:225px;overflow:auto}.point{grid-template-columns:38px 1fr 71px 69px;gap:6px}.point button{padding:6px}.dialogHeader{padding:12px}h1,h2{font-size:19px}.controls{font-size:12px}#viewport{scrollbar-gutter:auto}.card .meta{padding:9px}.player{height:26vh}#status{font-size:12px}.brand i{display:none}}
 
-/* Both views stay in one dialog so switching preserves the current video cut. */
+/* All song views share the current video cut. */
 .dialogHeader>div:first-child{flex:1;min-width:0}
 .views,.chartTools,.chartTools label,.studioTop,.chartBar{display:flex;align-items:center;gap:10px}
 .views{gap:2px;background:#edf2f6;padding:4px;border-radius:10px}
@@ -231,3 +235,21 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   #movePrefs{margin-left:auto;font-size:12px}
   #chartStage{height:clamp(245px,calc(94dvh - 410px - var(--layout-height,0px) - var(--sync-height,0px)),410px)}
 }
+
+/* Keep SMEditor's keyboard focus and playback inside the full-window view. */
+#editor.editing[open]{display:flex;flex-direction:column;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
+.editing .dialogHeader{padding:9px 16px}
+.editing #songName,.editing #where{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.editing #songName{font-size:17px}
+.editing #where{font-size:12px}
+#editPanel{display:flex;flex-direction:column;flex:1;min-height:410px}
+.editTools,.editTools label{display:flex;align-items:center;gap:8px}
+.editTools{padding:8px 16px;flex-wrap:wrap}
+.editTools select,.editTools input,.editTools button{padding:6px 10px}
+#editChoice{flex:1;min-width:min(200px,100%);max-width:100%}
+#editMeter{width:75px}
+#editSurface{flex:1;min-height:300px;background:#18191c}
+#editSurface iframe{display:block;border:none;width:100%;height:100%}
+#editStatus{padding:6px 16px;background:#edf8f5;color:var(--green);font-size:13px}
+#editStatus.warn{color:var(--warn);background:#fff1e0}
+@media(max-width:510px){.dialogHeader .views button{padding:6px 4px;font-size:12px}}

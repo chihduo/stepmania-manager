@@ -50,6 +50,7 @@
     <div class="views" role="group" aria-label="Song view">
       <button type="button" id="videoTab" aria-pressed="true" aria-controls="videoPanel">Video editor</button>
       <button type="button" id="chartTab" aria-pressed="false" aria-controls="chartPanel">Charts &amp; dance</button>
+      <button type="button" id="editTab" aria-pressed="false" aria-controls="editPanel">Edit charts</button>
     </div>
     <button id="close" aria-label="Close editor">✕</button>
   </div>
@@ -104,6 +105,21 @@
   </div>
   <div id="status" role="status"></div>
   </div>
+  <section id="editPanel" hidden aria-label="SMEditor">
+    <div class="editTools">
+      <select id="editChoice" disabled aria-label="Source chart"></select>
+      <label>Difficulty <select id="editDifficulty" disabled>
+        <option>Beginner</option><option>Easy</option><option>Medium</option>
+        <option>Hard</option><option>Challenge</option><option>Edit</option>
+      </select></label>
+      <label>Meter <input id="editMeter" type="number" min="1" max="999" disabled></label>
+      <button id="undoChart" disabled>Undo save</button>
+      <button id="copyChart" disabled title="Select an unused difficulty, then save a new copy">Save as new</button>
+      <button id="saveChart" class="primary" disabled>Save chart</button>
+    </div>
+    <div id="editStatus" role="status"></div>
+    <div id="editSurface"></div>
+  </section>
   <section id="chartPanel" hidden aria-label="Chart and dance preview">
     <div class="chartTools">
       <label>Chart <select id="chartChoice" disabled aria-label="Chart and difficulty"></select></label>

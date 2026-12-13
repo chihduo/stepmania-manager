@@ -1,6 +1,6 @@
 # StepMania Video Manager
 
-Browse `Songs/` and `Songs 2/` together, watch Footnotes dance your charts, compare videos and prepare a silent gameplay movie. The app runs locally and opens in your browser. The game executable and the dashboard do not need an update.
+Browse `Songs/` and `Songs 2/` together, edit steps and timing in SMEditor, watch Footnotes dance your charts, compare videos and prepare a silent gameplay movie. The app runs locally and opens in your browser. The game executable and the dashboard do not need an update.
 
 ## Start on Windows with Ubuntu / WSL2
 
@@ -16,7 +16,7 @@ command -v python3 ffmpeg ffprobe yt-dlp node
 python3 VideoManager/manager.py
 ```
 
-For a first look with installation and undo disabled, run `python3 VideoManager/manager.py --read-only`. Search, trim, preview and **Save MP4** still work. The app reads both physical roots even if the second root is not enabled in the game. The game must already be configured to load your additional songs.
+For a first look with chart saves, video installation and undo disabled, run `python3 VideoManager/manager.py --read-only`. Search, trim, preview and **Save MP4** still work. The app reads both physical roots even if the second root is not enabled in the game. The game must already be configured to load your additional songs.
 
 ## Update the Windows manager
 
@@ -30,11 +30,11 @@ Open a terminal at the root of this repository. Pass the folder containing your 
 python3 manager.py --game "/path/to/StepMania" --read-only
 ```
 
-Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to print the link without opening a browser. For a Windows game folder, use its WSL path, such as `/mnt/d/Games/StepMania`.
+Omit `--read-only` to enable confirmed chart saves, video installations and undo. Add `--no-browser` to print the link without opening a browser. For a Windows game folder, use its WSL path, such as `/mnt/d/Games/StepMania`.
 
 ## Review a song
 
-- **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Click the thumbnail or song details to open **Video editor**, or click **Charts & dance** on the tile to go straight to the preview.
+- **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Click the thumbnail or song details to open **Video editor**, use **Charts & dance** to preview steps or choose **Edit charts** to open SMEditor.
 - **All fields** searches across song details and filenames. Choose **Song title**, **Artist**, **Song pack**, **Subtitle**, **Song folder**, **Movie filename**, **Audio filename** or **Chart filename** to narrow the search. For example, select **Artist** and enter `Apink` to exclude matches found only in titles or folders.
 - Searches ignore case and match all the words you type in any order. Changing the field keeps your query and sidebar filters. **Clear filters** resets the search to **All fields**. In **Each movie** view, a movie filename search shows only the matching files.
 - **Each movie** gives every local movie its own tile. This includes alternate movies, video banners and previews. The active choice is labeled separately. Folders without a movie still appear with artwork or a placeholder. Use **Tile size** to adjust the grid.
@@ -44,6 +44,21 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 - **Search** shows up to ten YouTube candidates at a time. Scroll to the bottom of the list and click **Load more** to append the next batch. Earlier videos stay in place and duplicates are skipped. Edit the query and press **Search** to start a fresh list. Neither action changes your selected video or trim points.
 - Each YouTube result shows the **download resolution** and frame rate when available. Hover over the result for the pixel dimensions. If YouTube offers a higher resolution, it appears alongside the download quality. The manager still downloads up to 1080p.
 - You can select a result while **Checking quality…** is visible. The manager looks up format metadata in the background and remembers successful checks during the session. **Quality unavailable** means the lookup failed. You can still select the video or repeat the search to retry.
+
+## Edit charts with SMEditor
+
+Choose **Edit charts** on a song tile or in the song window. The full-window editor loads locally when you open it. It needs WebGL. You can edit a working copy in read-only mode, but saving and undoing a save are disabled.
+
+1. Pick the source file, layout and difficulty in the first dropdown. **Charts & dance** and **Edit charts** share this selection. When previewing a Pump chart on a DDR pad, you edit the original Pump steps.
+2. Use the number keys to place or remove notes. Use **Edit Timing** to adjust the offset, BPM or timing events. The editor uses the selected chart’s music when available.
+3. Choose **Save chart** or press **Ctrl+S** and review the destination and the changed fields. Shared timing changes can affect other difficulties in that file. The review identifies the scope of each timing track. Close StepMania before confirming.
+4. Open **Charts & dance** to see the saved steps, watch the dancer or run **Check sync**. No rescan is needed. Returning to the video editor keeps the trim points. Prepare any previously rendered cut again before installation.
+
+To make a new difficulty, start with an existing chart, choose an unused **Difficulty** for that layout, adjust **Meter** and use **Save as new**. It copies the edited steps into a new chart in the same file. **Save chart** changes the selected chart in place. Save shared timing changes separately before making a copy.
+
+The manager supports standard SM and SSC Dance and Pump Single and Double charts. It updates only the edited note data, difficulty, meter and supported timing fields. It preserves other step blocks, background cues and unrelated tags, including those SMEditor cannot export. Formatting and comments inside a replaced field can change. SM timing edits support offset, BPM, stops and time signatures. SSC also supports delays, warps, fakes, scrolls, speeds, tick counts and combos. The editor keeps existing timing scopes. File management, song metadata, scripts and changing the split between song and chart timing are outside this view. Unsupported note encodings, malformed holds and ambiguous charts are rejected.
+
+The editor asks before discarding unsaved changes. There is no automatic write to your song folder. Every confirmed save stores the original file in `StepMania-Video-Backups/<song ID>/`. **Undo save** restores the previous file, including after restarting the manager. Undo chart saves and video installations in reverse order for that song. Select the file most recently saved to undo a chart change. If the file changed elsewhere, the manager stops and keeps the backup.
 
 ## Preview charts and footwork
 
@@ -131,13 +146,30 @@ Run the unit tests from the project directory with `python3 -B -m unittest disco
 
 The application starts in `manager.py`. The song scanner is in `catalog.py`. The preview reads steps on demand in `steps.py`. The media pipeline is in `media.py`, and `install.py` handles backups, installation and undo. The browser interface is in `web/`.
 
-From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. The ZIP includes the offline Footnotes runtime and license notices. Song packs, saved data and development materials stay out of the ZIP.
+From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. The ZIP includes the offline SMEditor and Footnotes runtimes and their license notices. Song packs, saved data and development materials stay out of the ZIP.
 
 Use `python3 tools/browser_smoke.py --source` to test the checkout directly. Omit `--source` to build and test the portable ZIP. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, previews real Footnotes poses and silent charts, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
 
 The [sync check](docs/screenshots/sync.png) uses a separate browser worker. It finds rapid increases in spectral energy, compares their times with the scheduled chart rows and checks whether several offsets explain the same accents. The preview retains accent times for the most recently checked recording so you can compare difficulties. Run the signal tests with `node --test tests/sync.test.mjs`.
 
 The preview uses an unmodified copy of StepMania’s [GameplayAssist clap.ogg](https://github.com/chihduo/stepmania/blob/599108fe90bc83d7490349ef02399f793c54b3e9/Themes/_fallback/Sounds/GameplayAssist%20clap.ogg) at web/clap.ogg. The StepMania license notice is in web/footnotes/StepMania-LICENSE.txt.
+
+### SMEditor integration
+
+[Editor screenshot](docs/screenshots/smeditor.png) · [Library shortcuts](docs/screenshots/chart-shortcuts.png)
+
+`web/chart-editor.js` gives the local frame a virtual SSC with a single difficulty and optional audio. `chartedit.py` compares the source revision, checks the note data and timing, and applies edits to byte ranges in the original file. The chart preview and editor use the same source keys. Tests include changing an 80 ms offset, checking sync, copying a Pump chart and restoring original hashes.
+
+The checked-in runtime comes from [SMEditor bff17f0](https://github.com/tillvit/smeditor/tree/bff17f0839109acd5dbcbe6f2febca7002f3f20c). Its license and dependency notices are under `web/smeditor/`, with the Assistant font notice in `web/Assistant-OFL.txt`. To rebuild the editor, use Node.js 22.23 or compatible and a separate checkout of that revision.
+
+```bash
+git clone https://github.com/tillvit/smeditor.git ../smeditor
+git -C ../smeditor checkout --detach bff17f0839109acd5dbcbe6f2febca7002f3f20c
+npm --prefix ../smeditor ci --ignore-scripts --no-audit --no-fund
+python3 -B tools/smeditor/build.py ../smeditor
+```
+
+The build uses a temporary source copy and writes the browser assets and file manifest to `web/smeditor/`. It omits the remote file picker, site analytics and service worker. The local manager serves the runtime under its own session URL.
 
 ### Footnotes integration
 

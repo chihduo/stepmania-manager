@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local StepMania Video Manager. Requires Python 3.10+, ffmpeg and ffprobe."""
 import argparse
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
@@ -16,6 +17,7 @@ import time
 import webbrowser
 
 from catalog import Catalog, ROOTS, digest, local_file
+import chartedit
 import install
 import steps
 from media import MAX_FILE, Media, search, video_id, youtube_quality
@@ -23,7 +25,7 @@ from media import MAX_FILE, Media, search, video_id, youtube_quality
 WEB = Path(__file__).resolve().parent / "web"
 # Two browser entry points. Keep the editor and its tab controls in one
 # response, and only send the large Footnotes runtime when a chart needs it.
-EDITOR_SCRIPTS = ("app.js", "timing.js", "field.js", "preview.js")
+EDITOR_SCRIPTS = ("app.js", "timing.js", "field.js", "preview.js", "chart-editor.js")
 WORKER_SCRIPTS = ("timing.js", "stage.js", "footnotes/dancer.js", "dance-worker.js")
 DEFAULT_FOOTING = {
     "style": "Minimal effort",
@@ -142,6 +144,8 @@ class Manager:
         folder = self.catalog.folder(song)
         if action == "charts":
             return steps.choices(folder, song)
+        if action == "edit-open":
+            return chartedit.open_chart(self.catalog, song, data, self.media)
         if action == "chart":
             return steps.preview(folder, song, data["key"], self.media)
         if action == "detail":
@@ -176,7 +180,7 @@ class Manager:
                                dict(start=start, end=end, fade=fade, downloaded=data.get("downloaded") is True,
                                     source=str(data.get("source", ""))[:250]))
             return {**result, "ref": ref}
-        if action in ("install", "undo"):
+        if action in ("install", "undo", "edit-save", "edit-undo"):
             if self.readonly:
                 raise ValueError("Launched in read-only mode.")
             if data.get("confirm") is not True:
@@ -185,6 +189,8 @@ class Manager:
                 song = self.song(data["song"])
                 if data.get("stamp") != song["stamp"]:
                     raise ValueError("The song changed. Reopen it and review again.")
+                if action in ("edit-save", "edit-undo"):
+                    return chartedit.write(self.catalog, song, data, undo=action == "edit-undo")
                 if action == "undo":
                     return install.undo(self.catalog, song)
                 sid, stamp, clip, details = self.clips[data["ref"]]
@@ -202,8 +208,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https://i.ytimg.com; "
-                         "style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        if getattr(self, "editor_page", False):
+            # Pixi compiles its WebGL shaders at runtime. Restrict these permissions
+            # to the local editor document, with no remote content or connections.
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; "
+                             "script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+                             "worker-src 'self' blob:; connect-src 'self' data: blob:; media-src 'self' data: blob:; "
+                             "base-uri 'none'; frame-ancestors 'self'; form-action 'none'")
+        else:
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https://i.ytimg.com; "
+                             "style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         super().end_headers()
 
     def respond(self, value, code=200):
@@ -265,9 +279,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(403)
             if path == "upload":
                 return self.respond(app.upload(self.rfile, length))
-            if not 0 < length <= 32 * 1024:
+            limit = 40 * 1024**2 if path == "edit-save" else 32 * 1024
+            if not 0 < length <= limit:
                 return self.send_error(413)
             return self.respond(app.command(path, json.loads(self.rfile.read(length))))
+        if path == "smeditor/app/index.html" or re.fullmatch(
+                r"smeditor/assets/(?:font/|svg/|icon/)?[\w. -]+\.(?:js|css|woff2|png|svg|wav|ico)", path):
+            self.editor_page = path == "smeditor/app/index.html"
+            file = WEB / path
+            if file.suffix in (".js", ".css"):
+                kind = "text/javascript" if file.suffix == ".js" else "text/css"
+                return self.send_body(gzip.decompress(file.with_suffix(file.suffix + ".gz").read_bytes()), kind)
+            return self.send_file(file)
         if path == "app.js":
             try:
                 script = browser_script(EDITOR_SCRIPTS)
@@ -292,8 +315,9 @@ class Handler(BaseHTTPRequestHandler):
         data = re.fullmatch(r"(media|export)/([0-9a-f]{64})", path)
         if data:
             file = app.media.resolve(data[2])
-            return self.send_file(file, "audio/mpeg" if file.suffix.lower() == ".mp3" else "video/mp4",
-                                  data[1] == "export")
+            kind = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav",
+                    ".flac": "audio/flac"}.get(file.suffix.lower(), "video/mp4")
+            return self.send_file(file, kind, data[1] == "export")
         self.send_error(404)
 
     def do_GET(self):

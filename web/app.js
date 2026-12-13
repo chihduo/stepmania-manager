@@ -62,7 +62,13 @@ function songTile(song) {
   charts.setAttribute("aria-haspopup", "dialog");
   charts.setAttribute("aria-label", "Charts & dance for " + [song.title, song.artist, song.file].filter(Boolean).join(" · "));
   charts.onclick = () => openEditor(song, true);
-  tile.append(button, charts);
+  const modify = node("button", "Edit charts", "editShortcut");
+  modify.setAttribute("aria-haspopup", "dialog");
+  modify.setAttribute("aria-label", "Edit charts for " + [song.title, song.artist, song.file].filter(Boolean).join(" · "));
+  modify.onclick = () => openEditor(song, "edit");
+  const actions = node("div", undefined, "tileActions");
+  actions.append(charts, modify);
+  tile.append(button, actions);
   return tile;
 }
 
@@ -92,7 +98,7 @@ function paint() {
       if (top + stride > viewport.scrollTop + viewport.clientHeight)
         viewport.scrollTop = top + stride - viewport.clientHeight;
       paint();
-      const action = event.target.matches(".chartShortcut") ? ".chartShortcut" : ".card";
+      const action = "." + event.target.closest("button").className;
       drawn.get(i + delta)?.querySelector(action).focus({preventScroll:true});
     };
     drawn.set(i, tile);
@@ -270,7 +276,7 @@ function openEditor(song, charts = false) {
   $("where").textContent = song.path + " / " + song.chart;
   dialog.showModal();
   switchView(charts);
-  if (charts) $("chartTab").focus({preventScroll:true});
+  if (charts) $(charts === "edit" ? "editTab" : "chartTab").focus({preventScroll:true});
 }
 
 // A direct chart preview needs neither the editor audio nor a movie proxy.
@@ -310,8 +316,7 @@ function startVideoEditor(session) {
     if (detail.duration) info.unshift("Song " + time(detail.duration) + " · " + song.music);
     if (Math.abs(Number(song.offset)) >= 0.1) info.push("Chart offset " + Number(song.offset) + " s. Preview approximates beat zero.");
     $("summary").textContent = info.join("\n");
-    $("undo").hidden = !detail.backup || readonly;
-    if (detail.backup && detail.backup.state !== "installed") warn("Interrupted operation. Use Undo to restore the previous version.");
+    updateVideoUndo(detail.backup);
     return "Choose an existing movie, search YouTube, paste a link or open a local file.";
   }).then(() => {
     if (song.file && edit === session && !session.busy)
@@ -335,12 +340,25 @@ function stopCut() {
 
 // Change the view before starting any chart, canvas or worker initialization.
 // A failed preview must always leave the editor and its other tab usable.
-let chartPlayer;
+function updateVideoUndo(record) {
+  const chart = record?.kind === "chart";
+  $("undo").hidden = !record || chart || readonly;
+  if (chart) warn("Undo the latest save to " + record.chart + " in Edit charts before restoring an earlier video.");
+  else if (record && record.state !== "installed") warn("Interrupted operation. Use Undo to restore the previous version.");
+}
+
+let chartPlayer, chartEditor;
 function switchView(charts) {
-  $("videoPanel").hidden = charts;
-  $("chartPanel").hidden = !charts;
+  if (edit?.writing || (edit && chartEditor && !chartEditor.canLeave())) return;
+  chartEditor?.close();
+  const editing = charts === "edit";
+  dialog.classList.toggle("editing", editing);
+  $("videoPanel").hidden = !!charts;
+  $("chartPanel").hidden = charts !== true;
+  $("editPanel").hidden = !editing;
   $("videoTab").setAttribute("aria-pressed", String(!charts));
-  $("chartTab").setAttribute("aria-pressed", String(charts));
+  $("chartTab").setAttribute("aria-pressed", String(charts === true));
+  $("editTab").setAttribute("aria-pressed", String(editing));
   dialog.scrollTop = 0;
   if (!charts) {
     chartPlayer?.close();
@@ -352,6 +370,16 @@ function switchView(charts) {
   }
   stopCut();
   audio.pause();
+  if (editing) {
+    chartPlayer?.close();
+    if (typeof createChartEditor !== "function") {
+      $("editStatus").textContent = "Missing chart editor. Restore the full VideoManager folder and restart.";
+      return;
+    }
+    chartEditor ??= createChartEditor();
+    chartEditor.open();
+    return;
+  }
   $("chartMessage").textContent = "Opening chart preview…";
   if (typeof createChartPreview !== "function") {
     $("chartMessage").textContent = "Chart files are missing or the manager is out of date. " +
@@ -367,8 +395,12 @@ function switchView(charts) {
 }
 $("videoTab").onclick = () => { if ($("videoPanel").hidden) switchView(false); };
 $("chartTab").onclick = () => { if ($("chartPanel").hidden) switchView(true); };
-dialog.oncancel = e => { if (edit?.writing) e.preventDefault(); };
-$("close").onclick = () => dialog.close();
+$("editTab").onclick = () => { if ($("editPanel").hidden) switchView("edit"); };
+function canCloseEditor() {
+  return !edit?.writing && (!chartEditor || chartEditor.canLeave());
+}
+dialog.oncancel = e => { if (!canCloseEditor()) e.preventDefault(); };
+$("close").onclick = () => { if (canCloseEditor()) dialog.close(); };
 dialog.onclose = () => {
   stopCut();
   audio.pause();

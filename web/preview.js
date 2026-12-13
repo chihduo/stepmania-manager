@@ -174,6 +174,32 @@ function createSyncCheck(seek) {
   return {reset};
 }
 
+function fillChartChoice(choice, charts) {
+  if (!charts.length) throw Error("No supported charts here. Choose an SM or SSC song with Dance or Pump Single or Double steps.");
+  const files = new Set(charts.map(chart => chart.file));
+  for (const file of files) {
+    const group = node("optgroup");
+    group.label = file;
+    const options = charts.filter(chart => chart.file === file);
+    const order = ["dance-single", "dance-double", "pump-single", "pump-double"];
+    options.sort((a,b) => order.indexOf(a.layout) - order.indexOf(b.layout) || Number(a.meter) - Number(b.meter));
+    for (const chart of options) {
+      const layout = chart.layout.split("-").map(s => s[0].toUpperCase() + s.slice(1)).join(" ");
+      const label = [layout, [chart.difficulty, chart.meter].filter(Boolean).join(" "),
+        chart.description, files.size > 1 && file].filter(Boolean).join(" · ");
+      group.append(new Option(label, chart.key));
+    }
+    choice.append(group);
+  }
+  const first = charts.filter(c => c.file === charts[0].file);
+  const single = first.filter(c => c.layout === "dance-single");
+  const pool = single.length ? single : first;
+  const preferred = pool.find(c => c.difficulty.toLowerCase() === "medium") || pool[0];
+  choice.value = edit.chartKey || preferred.key;
+  if (!choice.value) choice.selectedIndex = 0;
+  choice.disabled = false;
+}
+
 function createChartPreview() {
   const sync = createSyncCheck(setPosition);
   const choice = $("chartChoice"), panel = $("chartPanel"), bar = panel.querySelector(".chartBar");
@@ -277,29 +303,7 @@ function createChartPreview() {
     try {
       const charts = await request("charts", {song:edit.song.id});
       if (current !== pending) return;
-      if (!charts.length) throw Error("No supported charts here. Choose an SM or SSC song with Dance or Pump Single or Double steps.");
-      const files = new Set(charts.map(chart => chart.file));
-      for (const file of files) {
-        const group = node("optgroup");
-        group.label = file;
-        const options = charts.filter(chart => chart.file === file);
-        const order = ["dance-single", "dance-double", "pump-single", "pump-double"];
-        options.sort((a,b) => order.indexOf(a.layout) - order.indexOf(b.layout) || Number(a.meter) - Number(b.meter));
-        for (const chart of options) {
-          const layout = chart.layout.split("-").map(s => s[0].toUpperCase() + s.slice(1)).join(" ");
-          const label = [layout, [chart.difficulty, chart.meter].filter(Boolean).join(" "),
-            chart.description, files.size > 1 && file].filter(Boolean).join(" · ");
-          group.append(new Option(label, chart.key));
-        }
-        choice.append(group);
-      }
-      const first = charts.filter(c => c.file === charts[0].file);
-      const single = first.filter(c => c.layout === "dance-single");
-      const pool = single.length ? single : first;
-      const preferred = pool.find(c => c.difficulty.toLowerCase() === "medium") || pool[0];
-      choice.value = edit.chartKey || preferred.key;
-      if (!choice.value) choice.selectedIndex = 0;
-      choice.disabled = false;
+      fillChartChoice(choice, charts);
       loadChart();
     } catch (error) {
       if (current === pending) $("chartMessage").textContent = error.message;

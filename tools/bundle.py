@@ -8,13 +8,16 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist" / "StepMania-Video-Manager.zip"
 FILES = (
     "README.md", "Start-Video-Manager.cmd",
-    "catalog.py", "install.py", "manager.py", "media.py", "steps.py",
+    "catalog.py", "chartedit.py", "install.py", "manager.py", "media.py", "steps.py",
+    "web/chart-editor.js",
     "web/app.css", "web/app.js", "web/index.html", "web/clap.ogg",
     "web/preview.js", "web/field.js", "web/stage.js", "web/timing.js", "web/dance-worker.js",
     "web/sync-worker.js",
     "web/footnotes/dancer.js", "web/footnotes/Footnotes-LICENSE.txt",
     "web/footnotes/Three-LICENSE.txt", "web/footnotes/StepMania-LICENSE.txt",
-    "tests/test_manager.py", "tests/test_steps.py",
+    "tests/test_manager.py", "tests/test_steps.py", "tests/test_chartedit.py",
+    "web/Assistant-OFL.txt", "web/smeditor/FILES.txt",
+    *("web/smeditor/" + name for name in (ROOT / "web/smeditor/FILES.txt").read_text().splitlines()),
 )
 
 
