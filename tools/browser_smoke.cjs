@@ -64,8 +64,52 @@ async function seekSong(seconds) {
   await waitFor("!audio.seeking && !video.seeking");
 }
 
+async function checkSyncOption(checked, disabled = false) {
+  assert.deepEqual(await evaluate("[$('music').getClientRects().length, $('music').checked, $('music').disabled]"),
+    [1, checked, disabled]);
+}
+
+async function testVideoSync() {
+  await checkSyncOption(true);
+  const together = "!video.paused && !audio.paused && Math.abs(video.currentTime-audio.currentTime-.25)<.2";
+  await clickButton("play");
+  await waitFor(together + " && audio.currentTime>.1");
+  await clickButton("music");
+  await waitFor("!video.paused && audio.paused");
+  await seekSong(4);
+  await clickButton("music");
+  await waitFor(together);
+  await clickButton("play");
+  await waitFor("video.paused && audio.paused");
+
+  // Starting from the song uses the current slider position.
+  await seekSong(1.5);
+  await clickButton("playSong");
+  await waitFor(together + " && audio.currentTime>1.5");
+  await clickButton("playSong");
+  await waitFor("video.paused && audio.paused");
+
+  // The video's native controls also start, seek and pause the song.
+  await evaluate("video.play()");
+  await waitFor(together);
+  await evaluate("video.currentTime=3.25; video.playbackRate=.5");
+  await waitFor(together + " && audio.currentTime>=3 && audio.playbackRate===.5");
+  await evaluate("video.pause(); video.playbackRate=1");
+  await waitFor("audio.paused && audio.playbackRate===1");
+
+  // With a negative offset, the song begins before the first video frame.
+  const offset = await evaluate("edit.song.offset");
+  await evaluate("edit.song.offset=-.5");
+  await seekSong(0);
+  await clickButton("playSong");
+  await waitFor("!video.paused && !audio.paused && audio.currentTime>.5 && Math.abs(video.currentTime-audio.currentTime+.5)<.2");
+  await clickButton("playSong");
+  await waitFor("video.paused && audio.paused");
+  await evaluate("edit.song.offset=" + JSON.stringify(offset));
+}
+
 async function independentPlayback() {
-  assert.ok(await evaluate("!$('independent').hidden && !$('music').checked && $('music').disabled"));
+  await checkSyncOption(false);
   await seekSong(2.1);
   await evaluate("$('play').click()");
   await waitFor("edit.playing && !video.paused && video.currentTime>0.1");
@@ -93,6 +137,8 @@ async function testVideoSearch() {
     window.checks = [];
     window.pages = [];
     window.fetch = async (action, options) => {
+      // Exercise a downloaded result offline with the current fixture movie.
+      if (action === "youtube") return Response.json(edit.source);
       if (action === "search") {
         const {query, offset} = JSON.parse(options.body);
         pages.push([query, offset]);
@@ -135,7 +181,9 @@ async function testVideoSearch() {
   await waitFor("!edit.busy && checks.length===7 && $('matches').childElementCount===1");
   assert.deepEqual(await evaluate("pages"), [["Demo",0], ["Demo",10], ["Demo",10], ["Refined",0]]);
   assert.deepEqual(await evaluate(state), before);
-  await evaluate("checks[6]({height:720}); restoreFetch()");
+  await evaluate("checks[6]({height:720}); $('matches').firstChild.click()");
+  await waitFor("!edit.busy && edit.label.startsWith('Candidate 5') && video.readyState>=2");
+  await evaluate("restoreFetch()");
 }
 
 const planned = "!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0";
@@ -444,6 +492,7 @@ async function test() {
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy");
   assert.ok(await evaluate("songSeek.disabled && $('playSong').disabled"));
+  await checkSyncOption(true, true);
   // An old server can serve the main editor without the accompanying player.
   await evaluate("window.savedPreview=createChartPreview; createChartPreview=undefined");
   await clickButton("chartTab");
@@ -461,6 +510,8 @@ async function test() {
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && !songSeek.disabled");
   assert.ok(await evaluate("!edit.source && songSeek.max > 5.9"));
+  await checkSyncOption(true);
+  await clickButton("music");
   await seekSong(2.3);
   assert.ok(await evaluate("audio.paused && Math.abs(audio.currentTime-2.3)<0.05 && $('songClock').textContent.startsWith('0:02.3')"));
   await evaluate("$('playSong').click()");
@@ -477,11 +528,15 @@ async function test() {
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && edit.source && video.readyState>=2");
   assert.equal(await evaluate("edit.label"), "demo.mp4");
+  await checkSyncOption(true);
   assert.equal(await evaluate("songSeek.valueAsNumber"), 0);
   await evaluate("[...$('current').children].find(b=>b.innerText.includes('mv-bg.mp4')).click()");
   await waitFor("!edit.busy && edit.label==='mv-bg.mp4' && video.readyState>=2");
+  await testVideoSync();
+  await clickButton("music");
   await independentPlayback();
   await testChartPreview();
+  await checkSyncOption(false);
   if (mode === "online") {
     await evaluate("$('terms').value='StepMania Springtime Kommisar'; $('searchForm').requestSubmit()");
     await waitFor("!edit.busy && $('matches').childElementCount>0");
@@ -489,10 +544,15 @@ async function test() {
     assert.ok(await evaluate("document.querySelectorAll('#matches .quality').length===$('matches').childElementCount"));
     await evaluate("$('terms').value='https://youtu.be/jNQXAC9IVRw'; $('searchForm').requestSubmit()");
     await waitFor("!edit.busy && edit.label.includes('youtu.be') && video.readyState>=2");
-    await independentPlayback();
   } else {
     await testVideoSearch();
   }
+  await checkSyncOption(false);
+  await clickButton("music");
+  await clickButton("play");
+  await waitFor("!audio.paused && !video.paused && audio.currentTime>.1");
+  await clickButton("play");
+  await clickButton("music");
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy && video.readyState>=2");
   await independentPlayback();
@@ -500,7 +560,8 @@ async function test() {
   const {nodeId} = await send("DOM.querySelector", {nodeId:root.nodeId, selector:"#upload"});
   await send("DOM.setFileInputFiles", {nodeId, files:[localFile]});
   await waitFor("!edit.busy && edit.label==='preview.avi' && video.readyState>=2");
-  assert.ok(await evaluate("$('independent').hidden && $('music').checked"));
+  await checkSyncOption(false);
+  await clickButton("music");
   await evaluate("video.currentTime=2.4");
   await waitFor("!video.seeking");
   await evaluate("$('from').click(); video.currentTime=5.7");

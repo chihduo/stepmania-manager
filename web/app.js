@@ -214,6 +214,7 @@ viewport.onscroll = paint;
 new ResizeObserver(() => layout(false)).observe(viewport);
 
 const dialog = $("editor"), video = $("video"), audio = $("audio");
+const syncToggle = $("music");
 let edit = null;
 function status(text, busy = false) {
   $("status").textContent = text;
@@ -263,7 +264,7 @@ function sourceButton(image, title, desc, load) {
   return button;
 }
 function openEditor(song, charts = false) {
-  edit = {song, detail:{}, source:null, cut:null, busy:false, playing:false, syncLocal:true,
+  edit = {song, detail:{}, source:null, cut:null, busy:false, playing:null,
     allowedMoves:new Set()};
   $("songName").textContent = [song.title, song.artist].filter(Boolean).join("  ·  ");
   $("where").textContent = song.path + " / " + song.chart;
@@ -287,10 +288,7 @@ function startVideoEditor(session) {
   $("intro").hidden = false;
   $("clock").textContent = "0:00.0";
   $("fade").checked = true;
-  $("music").checked = false;
-  $("music").disabled = true;
-  $("syncOption").hidden = false;
-  $("independent").hidden = true;
+  syncToggle.checked = true;
   updateSongBar();
   $("upload").value = "";
   const choices = song.movies.map((file, index) => ({file, index}));
@@ -321,12 +319,17 @@ function startVideoEditor(session) {
         $("current").querySelectorAll("button")[choices.findIndex(c => c.file === song.file)]);
   });
 }
-// The cut owns the song player only while synchronized preview is running.
-const synced = () => edit?.playing && $("music").checked;
+// A manual sync choice lasts for this editor session, across all sources.
+const syncEnabled = () => syncToggle.checked && !syncToggle.disabled;
+const synced = () => edit?.playing && syncEnabled();
+function releaseSong() {
+  audio.pause();
+  audio.playbackRate = 1;
+}
 function stopCut() {
-  if (synced()) audio.pause();
+  if (synced()) releaseSong();
   video.pause();
-  if (edit) edit.playing = false;
+  if (edit) edit.playing = null;
   $("play").textContent = "▶  Play cut";
 }
 
@@ -397,10 +400,6 @@ function loadSource(action, args, label, button) {
     session.source = source;
     session.label = label;
     session.downloaded = isDownload(action, label, session.detail.backup);
-    $("syncOption").hidden = session.downloaded;
-    $("independent").hidden = !session.downloaded;
-    $("music").disabled = session.downloaded || !session.detail.audio;
-    $("music").checked = !$("music").disabled && session.syncLocal;
     session.previewCut = false;
     for (const el of document.querySelectorAll(".source")) el.classList.toggle("on", el === button);
     $("intro").hidden = true;
@@ -559,7 +558,8 @@ const songSeek = $("songSeek");
 function updateSongBar() {
   const ready = edit?.detail.audio && !audio.error && Number.isFinite(audio.duration) && audio.duration > 0;
   const position = ready ? audio.currentTime : 0;
-  songSeek.disabled = $("playSong").disabled = !ready;
+  syncToggle.disabled = songSeek.disabled = $("playSong").disabled = !ready;
+  $("syncOption").title = ready ? "" : "Sync requires local song audio.";
   songSeek.max = ready ? audio.duration : 0;
   songSeek.value = position;
   $("songClock").textContent = time(position) + " / " + (ready ? time(audio.duration) : "—");
@@ -573,25 +573,45 @@ function playSong() {
   const session = edit;
   audio.play().catch(error => {
     if (session !== edit || error.name === "AbortError") return;
-    if (edit.playing) $("music").checked = false;
+    if (synced()) {
+      syncToggle.checked = false;
+      releaseSong();
+    }
     warn("Song audio could not start. " + error.message);
   });
+}
+
+// The source uses absolute movie time, whereas the prepared MP4 starts at zero.
+const cutStart = () => edit.previewCut ? 0 : start();
+const songOrigin = () => cutStart() + (Number(edit.song.offset) || 0);
+function videoAt(position) {
+  if (!valid()) return null;
+  const target = position + songOrigin();
+  return target >= cutStart() && target < cutStart() + end() - start() ? target : null;
+}
+function syncVideo() {
+  if (edit?.playing || !syncEnabled()) return false;
+  const target = videoAt(audio.ended ? 0 : audio.currentTime);
+  if (target === null) return false;
+  playCut(target);
+  return true;
 }
 $("playSong").onclick = () => {
   const paused = audio.paused;
   if (synced()) stopCut();
-  if (paused) playSong();
-  else audio.pause();
+  if (!paused) audio.pause();
+  else if (!syncVideo()) playSong();
 };
-
-// The source uses absolute movie time, whereas the prepared MP4 starts at zero.
-const songOrigin = () => (edit.previewCut ? 0 : start()) + (Number(edit.song.offset) || 0);
+// With a negative chart offset the song can start before the first frame.
+// Join it once the song position reaches the selected video range.
+audio.ontimeupdate = () => {
+  if (!audio.paused && !audio.ended) syncVideo();
+};
 songSeek.oninput = () => {
   const position = songSeek.valueAsNumber;
   if (synced()) {
-    const target = position + songOrigin();
-    const first = edit.previewCut ? 0 : start();
-    if (target >= first && target < first + end() - start()) {
+    const target = videoAt(position);
+    if (target !== null) {
       video.currentTime = target;
     } else {
       // The local song can extend beyond either end of the movie.
@@ -605,44 +625,56 @@ songSeek.oninput = () => {
 };
 
 function syncMusic() {
-  if (!synced()) return;
+  if (!synced() || video.paused || video.seeking || video.readyState < 3) return;
   const elapsed = video.currentTime - songOrigin();
-  if (elapsed < 0 || elapsed >= edit.detail.duration) return audio.pause();
+  if (!valid() || elapsed < 0 || elapsed >= edit.detail.duration) return audio.pause();
+  if (audio.playbackRate !== video.playbackRate) audio.playbackRate = video.playbackRate;
   if (Math.abs(audio.currentTime - elapsed) > 0.15) audio.currentTime = elapsed;
-  if (audio.paused && !video.paused && video.readyState >= 3) playSong();
+  if (audio.paused) playSong();
 }
-$("music").onchange = () => {
-  edit.syncLocal = $("music").checked;
-  if (!edit.playing) return;
-  if (edit.syncLocal) syncMusic();
-  else audio.pause();
+syncToggle.onchange = () => {
+  if (edit.playing) {
+    if (syncToggle.checked) syncMusic();
+    else releaseSong();
+  } else if (!audio.paused) syncVideo();
 };
-$("play").onclick = async () => {
-  if (edit.playing) return stopCut();
-  if ($("music").checked) audio.pause();
+async function playCut(position) {
+  if (syncEnabled()) audio.pause();
   video.muted = true;
-  video.currentTime = edit.previewCut ? 0 : start();
-  edit.playing = true;
+  video.currentTime = position;
+  edit.playing = "cut";
   $("play").textContent = "■  Stop cut";
   try {
     await video.play();
-    syncMusic();
   } catch (e) {
+    if (e.name === "AbortError") return;
     stopCut();
     warn(e.message);
   }
+}
+$("play").onclick = () => edit.playing === "cut" ? stopCut() : playCut(cutStart());
+// The video's own play button can preview the whole source beyond the trim.
+video.onplaying = () => {
+  if (!edit?.source || video.paused) return;
+  edit.playing ??= "source";
+  syncMusic();
 };
-video.onwaiting = video.onseeking = video.onpause = () => {
+video.onratechange = syncMusic;
+video.onwaiting = video.onseeking = () => {
   if (synced()) audio.pause();
 };
-video.onplaying = syncMusic;
+video.onpause = () => {
+  if (!video.paused) return;
+  if (synced()) releaseSong();
+  if (edit?.playing === "source") edit.playing = null;
+};
 video.onended = () => { if (edit?.playing) stopCut(); };
 video.ontimeupdate = () => {
   if (!edit?.source) return;
   const t = video.currentTime + (edit.previewCut ? start() : 0);
   $("clock").textContent = time(t) + " / " + time(edit.source.duration);
   if (!edit.playing) return;
-  if (t >= end() || t < start() - 0.05) stopCut();
+  if (edit.playing === "cut" && (t >= end() || t < start() - 0.05)) stopCut();
   else syncMusic();
 };
 video.onerror = () => {

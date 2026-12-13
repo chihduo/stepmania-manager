@@ -96,9 +96,9 @@ Open **Move preferences** to control side-to-side swings and crossed feet on Dan
 
 Drag the song slider to any point and click **Play song**. You can listen before choosing a video, seek during playback, and pause or resume at the same position. With the slider focused, the left and right arrow keys move in 0.1-second steps.
 
-**Downloaded videos play independently.** Start or pause the local song at any point, then scrub the movie and set the cut points without moving the song slider. **Play cut** plays only the video in this mode. This applies to YouTube searches and links, recognized yt-dlp filenames, the older script’s mv-bg movies and downloads identified by the latest install record.
+**Sync video and song** starts checked each time you open the editor. It works with local movies, YouTube downloads and prepared MP4s. **Play cut** starts at the trim point. **Play song** starts at the song slider and brings the video along when that position falls within the cut. The video’s own play button also starts the song. If you seek the song outside the cut, it continues on its own.
 
-For other videos, turn off **Sync song with cut** to use the same independent controls. With synchronization enabled, seeking the song during **Play cut** also moves the video. If you seek outside the cut, the song continues on its own. Seeking leaves trim points and prepared MP4s unchanged.
+Uncheck **Sync video and song** to listen and scrub the video independently while finding cut points. Your choice stays in effect while you compare videos or switch tabs for this song. The checkbox stays visible but is disabled when the local song audio is unavailable. Sync and seeking leave trim points and prepared MP4s unchanged.
 
 ## Trim and save
 
