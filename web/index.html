@@ -140,6 +140,13 @@
       <button id="allowMoves">Allow for this song</button>
       <button id="savedMoves">Use saved moves</button>
     </div>
+    <div id="syncReport" hidden>
+      <div role="status">
+        <strong id="syncResult"></strong>
+        <div id="syncDetail"></div>
+      </div>
+      <div id="syncSections" aria-label="Seek to a passage" role="group"></div>
+    </div>
     <div id="chartStage" hidden>
       <div id="lanes">
         <canvas id="notes" aria-label="Scrolling steps and hold notes"></canvas>
@@ -163,6 +170,7 @@
       <label class="clapOption" title="Play StepMania’s clap once per step, including jumps">
         <input type="checkbox" id="chartClaps" autocomplete="off"> Claps
       </label>
+      <button type="button" id="checkSync" aria-expanded="false" aria-controls="syncReport">Check sync</button>
       <input type="range" id="chartSeek" min="0" max="0" value="0" step="0.01" aria-label="Chart position">
       <span id="chartClock"></span>
     </div>

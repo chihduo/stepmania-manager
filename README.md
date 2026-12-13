@@ -59,6 +59,16 @@ The preview reads Dance Single, Dance Double, Pump Single and Pump Double charts
 
 Footnotes plans the steps when you select a chart. You can review the arrows during planning. If the bot cannot plan a route, the chart stays available. If the local music is missing, the preview still runs and optional claps follow the chart. Footnotes shows one suggested way to play a chart and may flag moves that exceed its speed limit.
 
+### Check whether taps follow the music
+
+Choose **Check sync** beside **Claps** to compare the selected chart with accents in its local recording. You can run it while playing or paused. The check uses the same tap times as Claps, including the current PIU or DDR layout. Jumps count once. The result is an estimate at normal speed, independent of the preview speed.
+
+- **Early** means the taps come before the musical accents. **Late** means they come after. An estimated difference of 20 ms or less counts as close.
+- **Start**, **Middle** and **End** show estimates for sections with enough evidence. Click one to jump to a sample passage. Turn on **Claps** and listen. Different offsets can indicate drift or a timing change.
+- **No clear timing match** means the audio or chart gives too little evidence for a reliable estimate. A repeating rhythm can fit several offsets, and some charts deliberately follow a melody or offbeat accents.
+
+The check needs music and at least eight distinct tap rows. It looks for shifts up to about 160 ms in either direction. It runs locally, leaves all files unchanged and cannot measure hardware latency or player input. Select **Check sync** again to close the report.
+
 ### Preview a Pump chart on a DDR pad
 
 In **Charts & dance**, select a **Pump Single** or **Pump Double** chart. Choose **DDR Single** for four panels or **DDR Double** for eight. **Original PIU** brings back the five- or ten-panel chart. Switch while playing or paused to compare the same passage. The arrows and Footnotes dancer use the selected layout together. Your choice carries across Pump difficulties until you close the song.
@@ -124,6 +134,8 @@ The application starts in `manager.py`. The song scanner is in `catalog.py`. The
 From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. The ZIP includes the offline Footnotes runtime and license notices. Song packs, saved data and development materials stay out of the ZIP.
 
 Use `python3 tools/browser_smoke.py --source` to test the checkout directly. Omit `--source` to build and test the portable ZIP. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, previews real Footnotes poses and silent charts, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
+
+The [sync check](docs/screenshots/sync.png) uses a separate browser worker. It finds rapid increases in spectral energy, compares their times with the scheduled chart rows and checks whether several offsets explain the same accents. The preview retains accent times for the most recently checked recording so you can compare difficulties. Run the signal tests with `node --test tests/sync.test.mjs`.
 
 The preview uses an unmodified copy of StepMania’s [GameplayAssist clap.ogg](https://github.com/chihduo/stepmania/blob/599108fe90bc83d7490349ef02399f793c54b3e9/Themes/_fallback/Sounds/GameplayAssist%20clap.ogg) at web/clap.ogg. The StepMania license notice is in web/footnotes/StepMania-LICENSE.txt.
 

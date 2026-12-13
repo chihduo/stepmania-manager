@@ -7,6 +7,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import threading
+import wave
 from zipfile import ZipFile
 
 from bundle import build
@@ -46,6 +47,16 @@ def fixtures(game):
         item = game / ("Songs 2" if i % 2 else "Songs") / f"Pack {i%46:02d}" / f"Fixture {i:04d}"
         item.mkdir(parents=True)
         (item / "Example.sm").write_text(f"#TITLE:Fixture {i:04d};\n#ARTIST:Sample;\n#NOTES:0000;\n")
+    # One chart with a known 80 ms delay. The music has a pulse every
+    # half second from 0.50 s. The first step is scheduled for 0.58 s.
+    fixture = game / "Songs" / "Pack 00" / "Fixture 0000"
+    with wave.open(str(fixture / "beats.wav"), "wb") as audio:
+        audio.setparams((1, 2, 24000, 0, "NONE", "NONE"))
+        pulse = (b"\x00\x40" * 6 + b"\x00\xc0" * 6) * 20
+        audio.writeframes(bytes(24000) + pulse.ljust(24000, b"\0") * 48)
+    (fixture / "Example.sm").write_text(
+        "#TITLE:Fixture 0000;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n#OFFSET:-0.58;\n#BPMS:0=120;\n"
+        "#NOTES:dance-single:Sync:Medium:5:0,0,0,0,0:\n" + ",\n".join(["1001\n0100\n0010\n0001\n"] * 12) + ";")
     return folder
 
 

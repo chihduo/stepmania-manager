@@ -178,10 +178,36 @@ async function testMoveConflict() {
   await waitFor(planned);
 }
 
+async function testSyncCheck() {
+  assert.equal(await evaluate("searchLibrary('title','Fixture 0000')"), 1);
+  await clickSelector(".chartShortcut");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('syncReport').hidden && !$('checkSync').disabled"));
+  await clickButton("checkSync");
+  await waitFor("$('syncResult').innerText.includes('ms late')");
+  const offset = await evaluate("parseInt($('syncResult').innerText.match(/[0-9]+/)[0])");
+  assert.ok(Math.abs(offset - 80) <= 10);
+  assert.ok(await evaluate("$('syncDetail').textContent.includes('48 of 48') && $('syncSections').childElementCount===3"));
+  assert.ok(await evaluate("$('chartAudio').paused && $('chartAudio').currentTime===0 && !$('chartClaps').checked"));
+  await clickButton("chartPlay");
+  await waitFor("!$('chartAudio').paused");
+  await clickSelector("#syncSections button:last-child");
+  await waitFor("!$('chartAudio').seeking && $('chartAudio').currentTime>17");
+  assert.ok(await evaluate("!$('chartAudio').paused"));
+  await clickButton("checkSync");
+  assert.ok(await evaluate("$('syncReport').hidden"));
+  await clickButton("close");
+  await waitFor("!edit");
+  await evaluate("$('clear').click()");
+}
+
 async function testPumpLayouts() {
   assert.ok(await evaluate("!$('chartLayouts').hidden && $('originalPIU').getAttribute('aria-pressed')==='true'"));
   await waitFor("!$('chartAudio').seeking");
   const source = await evaluate("[$('chartAudio').currentTime, $('chartAudio').src, $('beatInfo').textContent]");
+  await clickButton("checkSync");
+  await waitFor("$('syncResult').innerText.includes('No clear timing match')");
+  await clickButton("checkSync");
   await evaluate("window.pumpImage=$('notes').toDataURL(); window.pumpPose=$('dancer').toDataURL()");
   await clickButton("ddrSingle");
   await waitFor(planned);
@@ -191,8 +217,9 @@ async function testPumpLayouts() {
   await clickButton("movePrefs");
   assert.ok(await evaluate("!$('swing').disabled && !$('crossed').disabled"));
   await clickButton("cancelMoves");
-  await clickButton("originalPIU");
+  await evaluate("$('checkSync').click(); $('originalPIU').click()");
   await waitFor(planned);
+  assert.ok(await evaluate("$('syncReport').hidden && $('checkSync').getAttribute('aria-expanded')==='false'"));
   assert.ok(await evaluate("$('notes').toDataURL()===pumpImage && $('dancer').toDataURL()===pumpPose"));
   await clickButton("chartPlay");
   await waitFor("!$('chartAudio').paused");
@@ -205,6 +232,7 @@ async function testPumpLayouts() {
   await evaluate("$('chartChoice').selectedIndex=4; $('chartChoice').dispatchEvent(new Event('change'))");
   await waitFor(planned);
   assert.ok(await evaluate("$('ddrDouble').getAttribute('aria-pressed')==='true' && $('chartInfo').textContent==='6 notes'"));
+  assert.ok(await evaluate("$('checkSync').disabled && $('syncReport').hidden"));
   assert.ok(await evaluate("$('layoutInfo').textContent.includes('2 notes omitted') && !$('chartAudio').hasAttribute('src')"));
   await evaluate("$('chartSeek').value=2.7; $('chartSeek').dispatchEvent(new Event('input')); $('chartPlay').click()");
   await waitFor("$('chartSeek').valueAsNumber>2.8");
@@ -393,6 +421,7 @@ async function test() {
   await send("Page.navigate", {url});
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
+  await testSyncCheck();
   await evaluate("viewport.scrollTop = viewport.scrollHeight");
   await waitFor("drawn.has(4854)");
   assert.ok(await evaluate("drawn.size < 100"));

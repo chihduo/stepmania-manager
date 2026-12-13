@@ -60,7 +60,122 @@ function createClapAssist(toggle) {
   return {enable, reset, schedule};
 }
 
+// Compare the scheduled clap rows with the music alone. Playback, speed,
+// the sound device and the optional clap sample never enter this analysis.
+function createSyncCheck(seek) {
+  const toggle = $("checkSync"), panel = $("syncReport"), sections = $("syncSections");
+  let chart, task, cached;
+
+  function reset(p) {
+    task?.controller.abort();
+    task?.worker?.terminate();
+    task = null;
+    chart = p;
+    panel.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.disabled = !p?.source.audio;
+    toggle.title = toggle.disabled ? "This check needs local music." : "Compare tap times with accents in the music";
+    sections.replaceChildren();
+  }
+
+  function message(summary, detail, kind = "") {
+    panel.className = kind;
+    $("syncResult").textContent = summary;
+    $("syncDetail").textContent = detail;
+  }
+
+  function timingLabel(ms) {
+    const amount = Math.round(Math.abs(ms) / 5) * 5;
+    if (amount <= 5) return "Near beat";
+    return amount + " ms " + (ms < 0 ? "early" : "late");
+  }
+
+  function show({overall, varying, total, sections:parts}) {
+    if (varying) {
+      message("Tap timing varies across the song", "Select a section and listen with Claps to compare.", "warn");
+    } else if (!overall) {
+      message("No clear timing match", "Accents may be weak or ambiguous. Listen with Claps to check by ear.");
+    } else {
+      const close = Math.abs(overall.offset) <= 20;
+      const title = overall.repeated ? "Taps line up with recurring accents" :
+        close ? "Taps look in sync" : "Taps appear about " + timingLabel(overall.offset);
+      const count = pretty(overall.count) + " of " + pretty(total) + " tap rows";
+      const detail = overall.repeated ? count + " land near accents. Several offsets fit." :
+        count + (close ? " land near accents." : " match at this offset.") + " Estimate at 1×.";
+      message(title, detail, close ? "good" : "warn");
+    }
+    parts.forEach((part, i) => {
+      if (!part) return;
+      const at = Math.max(0, part.at / 1000 - 1);
+      const button = node("button", ["Start", "Middle", "End"][i]);
+      button.append(node("small", part.repeated ? "Near beat" : timingLabel(part.offset)));
+      button.title = "Seek to " + time(at) + " to check with Claps";
+      button.onclick = () => seek(at);
+      sections.append(button);
+    });
+  }
+
+  toggle.onclick = async () => {
+    const p = chart;
+    if (!p?.source.audio || !panel.hidden) return reset(p);
+    panel.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    const rows = [];
+    for (const second of p.clapTimes) {
+      if (second < 0 || second >= p.duration) continue;
+      const beat = p.timing.beat(second);
+      // Whole beats help distinguish the main pulse from subdivisions.
+      rows.push({time:second * 1000, weight:Math.abs(beat - Math.round(beat)) < .001 ? 2 : 1});
+    }
+    if (rows.length < 8) {
+      message("Too few taps to check", "Choose a chart with at least eight tap rows during the music.");
+      return;
+    }
+
+    message("Checking tap timing…", "Comparing the chart with the local recording.");
+    const job = task = {controller:new AbortController()};
+    const audio = p.source.audio;
+    function fail(reason) {
+      if (task !== job) return;
+      job.worker?.terminate();
+      task = null;
+      message("Could not check sync", reason + " Close and reopen Check sync to retry.", "warn");
+    }
+    try {
+      // Cache only the accent times for the last recording, never the PCM.
+      const data = {rows};
+      if (cached?.audio === audio) {
+        data.peaks = cached.peaks;
+      } else {
+        const response = await fetch("media/" + audio, {signal:job.controller.signal});
+        if (!response.ok) throw Error("The local recording is unavailable.");
+        const bytes = await response.arrayBuffer();
+        if (job !== task) return;
+        const context = new OfflineAudioContext(1, 1, 12000);
+        const buffer = await context.decodeAudioData(bytes);
+        if (job !== task) return;
+        data.rate = buffer.sampleRate;
+        data.channels = Array.from({length:buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i).slice());
+      }
+      const worker = job.worker = new Worker("sync-worker.js", {type:"module"});
+      worker.onerror = () => fail("Audio analysis failed. If you just updated, restart the manager.");
+      worker.onmessage = ({data}) => {
+        if (job !== task) return;
+        worker.terminate();
+        task = null;
+        cached = {audio, peaks:data.peaks};
+        show(data.result);
+      };
+      worker.postMessage(data, data.channels?.map(channel => channel.buffer) || []);
+    } catch (error) {
+      fail(error.message);
+    }
+  };
+  return {reset};
+}
+
 function createChartPreview() {
+  const sync = createSyncCheck(setPosition);
   const choice = $("chartChoice"), panel = $("chartPanel"), bar = panel.querySelector(".chartBar");
   const music = $("chartAudio"), seek = $("chartSeek"), rate = $("chartRate");
   const canvas = $("dancer");
@@ -137,6 +252,7 @@ function createChartPreview() {
   };
 
   function stopPreview() {
+    sync.reset();
     claps.reset();
     if (current) {
       cancelAnimationFrame(current.animation);
@@ -214,6 +330,7 @@ function createChartPreview() {
     // roll heads. Use the visible layout after AutoGen has removed steps.
     claps.reset(p.field ? position(p) : 0);
     p.clapTimes = [...new Set(steps.map(note => note.second))];
+    sync.reset(p);
     p.field = new Field($("notes"), chart, p.timing);
     p.chart = chart;
     p.first = Math.max(0, steps[0].second - 1);

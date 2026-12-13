@@ -153,9 +153,9 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #moveForm .row{flex-wrap:wrap}
 #restoreMoves{margin-right:auto}
 #fastSteps{font-size:12px;margin-right:auto;color:#cfdfeb}
-#chartStage{display:grid;grid-template-columns:37% minmax(0,1fr);border-radius:11px;overflow:hidden;margin:14px 0;height:clamp(310px,calc(94dvh - 238px - var(--layout-height,0px)),610px)}
+#chartStage{display:grid;grid-template-columns:37% minmax(0,1fr);border-radius:11px;overflow:hidden;margin:14px 0;height:clamp(310px,calc(94dvh - 238px - var(--layout-height,0px) - var(--sync-height,0px)),610px)}
 #chartStage.double{grid-template-columns:48% minmax(0,1fr)}
-#footingNotice:not([hidden])~#chartStage{height:clamp(260px,calc(94dvh - 300px - var(--layout-height,0px)),610px)}
+#footingNotice:not([hidden])~#chartStage{height:clamp(260px,calc(94dvh - 300px - var(--layout-height,0px) - var(--sync-height,0px)),610px)}
 #studio,#lanes{position:relative;overflow:hidden}
 #studio{background:radial-gradient(ellipse at 50% 62%,#355268,#203449 64%,#192a40);color:#eef6fc}
 #lanes{background:linear-gradient(#121f34,#101828);border-right:1px solid #415168}
@@ -172,6 +172,16 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #coaching,#beatInfo{inset:auto 0 0;padding:30px 5px 10px;color:#cfdfeb;background:linear-gradient(transparent,#0c1729bd);font-variant-numeric:tabular-nums}
 #coaching.warn{color:#ffce94}
 .chartBar{gap:10px}
+#checkSync[aria-expanded=true]{background:var(--pale);color:var(--green);border-color:#7ba59f}
+#syncReport{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;margin-top:10px;padding:10px 14px;border-radius:9px;background:#eff4f8}
+#syncReport>div[role=status]{flex:1 1 285px}
+#syncReport:not([hidden])~#chartStage{--sync-height:80px}
+#syncReport.good{background:var(--pale);color:var(--green)}
+#syncReport.warn{background:#fff0d9;color:var(--warn)}
+#syncDetail{font-size:13px;color:var(--soft)}
+#syncSections{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#syncSections button{padding:4px 10px;font-size:12px;color:var(--ink);font-variant-numeric:tabular-nums}
+#syncSections small{display:block;font-size:12px;font-weight:450}
 .clapOption{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
 .clapOption input{width:16px;height:16px;margin:0}
 #chartPlay{width:100px}
@@ -181,7 +191,7 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   .chartTools{gap:10px;flex-wrap:wrap}
   .chartTools label:first-child{flex-basis:calc(100% - 110px)}
   #chartChoice{max-width:none}
-  #chartStage{height:clamp(280px,calc(94dvh - 290px - var(--layout-height,0px)),590px)}
+  #chartStage{height:clamp(280px,calc(94dvh - 290px - var(--layout-height,0px) - var(--sync-height,0px)),590px)}
 }
 @media(max-width:730px){
   .dialogHeader{flex-wrap:wrap}
@@ -193,8 +203,8 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   #chartInfo{flex:1}
   #fastSteps{display:none}
   #movePrefs,.chartTools select{padding:6px 8px}
-  #footingNotice:not([hidden])~#chartStage{height:clamp(250px,calc(94dvh - 448px - var(--layout-height,0px)),440px)}
-  #chartStage{grid-template-columns:40% 60%;height:clamp(250px,calc(94dvh - 350px - var(--layout-height,0px)),440px)}
+  #footingNotice:not([hidden])~#chartStage{height:clamp(250px,calc(94dvh - 448px - var(--layout-height,0px) - var(--sync-height,0px)),440px)}
+  #chartStage{grid-template-columns:40% 60%;height:clamp(250px,calc(94dvh - 350px - var(--layout-height,0px) - var(--sync-height,0px)),440px)}
   .studioTop{inset:8px 7px auto;font-size:12px}
   .studioTop strong:before{display:none}
   #resetView{font-size:11px;padding:4px 6px}
@@ -203,7 +213,11 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   .clapOption{order:-1}
   #chartClock{margin-left:auto;font-size:12px}
   .dialogHeader #where{max-height:38px;overflow:auto}
-  #chartPlay,#firstStep{width:auto;padding:7px 9px}
+  #chartPlay,#firstStep,#checkSync{width:auto;padding:7px 9px}
+  #syncReport:not([hidden])~#chartStage{--sync-height:143px}
+  #syncReport{padding:9px 10px}
+  #syncSections{width:100%}
+  #syncSections button{flex:1;padding:4px}
 }
 @media(max-width:530px){
   #chartLayouts{font-size:12px}
@@ -215,5 +229,5 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   .chartTools label{gap:5px}
   .chartTools select{padding-inline:6px}
   #movePrefs{margin-left:auto;font-size:12px}
-  #chartStage{height:clamp(245px,calc(94dvh - 410px - var(--layout-height,0px)),410px)}
+  #chartStage{height:clamp(245px,calc(94dvh - 410px - var(--layout-height,0px) - var(--sync-height,0px)),410px)}
 }
