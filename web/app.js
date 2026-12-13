@@ -32,8 +32,10 @@ const grid = $("grid"), viewport = $("viewport");
 let columns = 1, stride = 1, width = 1, drawn = new Map();
 const protectedSong = s => s.block || ["Check banner", "Check preview", "Broken link", "Unlinked"].includes(s.kind);
 const thumb = (s, index = "cover") => "thumb/" + s.id + "/" + index + "?v=" + s.stamp;
-function card(song) {
+function songTile(song) {
+  const tile = node("div", undefined, "songTile");
   const button = node("button", undefined, "card");
+  button.setAttribute("aria-haspopup", "dialog");
   button.title = song.path + "\n" + song.chart + "\n" + (song.block || song.note);
   const art = node("span", undefined, "art");
   if (song.thumb) {
@@ -55,7 +57,13 @@ function card(song) {
     node("span", song.root + " / " + song.pack, "place"));
   button.append(art, meta);
   button.onclick = () => openEditor(song);
-  return button;
+
+  const charts = node("button", "Charts & dance", "chartShortcut");
+  charts.setAttribute("aria-haspopup", "dialog");
+  charts.setAttribute("aria-label", "Charts & dance for " + [song.title, song.artist, song.file].filter(Boolean).join(" · "));
+  charts.onclick = () => openEditor(song, true);
+  tile.append(button, charts);
+  return tile;
 }
 
 // Keep only a few rows around the viewport in the DOM, even for thousands of songs.
@@ -63,19 +71,19 @@ function paint() {
   if (!rows.length) return;
   const first = Math.max(0, Math.floor(viewport.scrollTop / stride) - 1) * columns;
   const end = Math.min(rows.length, (Math.ceil((viewport.scrollTop + viewport.clientHeight) / stride) + 1) * columns);
-  for (const [index, button] of drawn) {
+  for (const [index, tile] of drawn) {
     if (index < first || index >= end) {
-      button.remove();
+      tile.remove();
       drawn.delete(index);
     }
   }
   for (let i = first; i < end; ++i) {
     if (drawn.has(i)) continue;
-    const button = card(rows[i]);
-    button.style.width = width + "px";
-    button.style.left = ((i % columns) * (width + 14)) + "px";
-    button.style.top = (Math.floor(i / columns) * stride) + "px";
-    button.onkeydown = event => {
+    const tile = songTile(rows[i]);
+    tile.style.width = width + "px";
+    tile.style.left = ((i % columns) * (width + 14)) + "px";
+    tile.style.top = (Math.floor(i / columns) * stride) + "px";
+    tile.onkeydown = event => {
       const delta = {ArrowLeft:-1, ArrowRight:1, ArrowDown:columns, ArrowUp:-columns}[event.key];
       if (!delta || !rows[i + delta]) return;
       event.preventDefault();
@@ -84,10 +92,11 @@ function paint() {
       if (top + stride > viewport.scrollTop + viewport.clientHeight)
         viewport.scrollTop = top + stride - viewport.clientHeight;
       paint();
-      drawn.get(i + delta)?.focus({preventScroll:true});
+      const action = event.target.matches(".chartShortcut") ? ".chartShortcut" : ".card";
+      drawn.get(i + delta)?.querySelector(action).focus({preventScroll:true});
     };
-    drawn.set(i, button);
-    grid.append(button);
+    drawn.set(i, tile);
+    grid.append(tile);
   }
 }
 function layout(reset) {
@@ -96,7 +105,8 @@ function layout(reset) {
   const preferred = Math.min(available < 500 ? 160 : 400, Number($("size").value));
   columns = Math.max(1, Math.floor((available + 14) / (preferred + 14)));
   width = (available + 14) / columns - 14;
-  stride = Math.ceil((width - 2) * 9 / 16) + 100;
+  const shortcut = parseFloat(getComputedStyle(grid).getPropertyValue("--chart-height"));
+  stride = Math.ceil((width - 2) * 9 / 16) + 100 + shortcut;
   grid.style.height = Math.ceil(rows.length / columns) * stride + "px";
   grid.replaceChildren();
   drawn.clear();
@@ -252,11 +262,21 @@ function sourceButton(image, title, desc, load) {
   button.onclick = () => load(button);
   return button;
 }
-function openEditor(song) {
+function openEditor(song, charts = false) {
   edit = {song, detail:{}, source:null, cut:null, busy:false, playing:false, syncLocal:true,
     allowedMoves:new Set()};
   $("songName").textContent = [song.title, song.artist].filter(Boolean).join("  ·  ");
   $("where").textContent = song.path + " / " + song.chart;
+  dialog.showModal();
+  switchView(charts);
+  if (charts) $("chartTab").focus({preventScroll:true});
+}
+
+// A direct chart preview needs neither the editor audio nor a movie proxy.
+// Initialize these once, on the first visit to Video editor for this song.
+function startVideoEditor(session) {
+  session.videoStarted = true;
+  const {song} = session;
   $("terms").value = [song.artist, song.title, song.subtitle, "MV"].filter(Boolean).join(" ");
   $("matches").replaceChildren();
   $("matchFooter").hidden = true;
@@ -282,9 +302,8 @@ function openEditor(song) {
   }
   const info = [song.note, song.block, song.history && "Script log · " + song.history].filter(Boolean);
   $("summary").textContent = info.join("\n");
-  dialog.showModal();
-  dialog.scrollTop = document.querySelector(".sources").scrollTop = 0;
-  task("Reading song audio…", async session => {
+  document.querySelector(".sources").scrollTop = 0;
+  task("Reading song audio…", async () => {
     const detail = await request("detail", {song:song.id});
     if (edit !== session) return;
     session.detail = detail;
@@ -297,7 +316,7 @@ function openEditor(song) {
     if (detail.backup && detail.backup.state !== "installed") warn("Interrupted operation. Use Undo to restore the previous version.");
     return "Choose an existing movie, search YouTube, paste a link or open a local file.";
   }).then(() => {
-    if (song.file && edit?.song === song && !edit.busy)
+    if (song.file && edit === session && !session.busy)
       loadSource("local", {index:song.movieIndex}, song.file,
         $("current").querySelectorAll("button")[choices.findIndex(c => c.file === song.file)]);
   });
@@ -322,7 +341,10 @@ function switchView(charts) {
   dialog.scrollTop = 0;
   if (!charts) {
     chartPlayer?.close();
-    if (edit) $("where").textContent = edit.song.path + " / " + edit.song.chart;
+    if (edit) {
+      $("where").textContent = edit.song.path + " / " + edit.song.chart;
+      if (!edit.videoStarted) startVideoEditor(edit);
+    }
     return;
   }
   stopCut();

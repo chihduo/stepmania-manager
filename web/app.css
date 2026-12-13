@@ -43,9 +43,15 @@ h1,h2{font-size:23px;letter-spacing:-.5px;overflow-wrap:anywhere}
 .size input[type=range]{width:88px}
 .controls{font-size:13px;gap:14px;flex-wrap:wrap}
 #viewport{padding:1px 24px 20px;overflow-y:auto;min-height:0;flex:1;scrollbar-gutter:stable;overflow-anchor:none}
-#grid{position:relative}
-.card{position:absolute;display:block;text-align:left;padding:0;overflow:hidden;border:1px solid var(--line);box-shadow:0 2px 5px #1b354409;border-radius:12px}
-.card:hover{border-color:#4ea18e;box-shadow:0 4px 12px #163f421c;background:white}
+#grid{position:relative;--chart-height:34px}
+.songTile{position:absolute;overflow:hidden;border:1px solid var(--line);box-shadow:0 2px 5px #1b354409;border-radius:12px;background:white}
+.songTile:hover,.songTile:focus-within{border-color:#4ea18e;box-shadow:0 4px 12px #163f421c}
+.songTile button{display:block;width:100%;padding:0;border:0;border-radius:0;outline-offset:-3px}
+.card{text-align:left}
+.card:hover{background:white}
+.songTile .chartShortcut{display:flex;align-items:center;justify-content:center;gap:7px;height:var(--chart-height);border-top:1px solid #d6ebe5;background:#edf8f5;color:var(--green);font-size:13px}
+.chartShortcut:before{content:"";border:5px solid transparent;border-right:0;border-left:8px solid currentColor}
+.chartShortcut:hover,.chartShortcut:focus-visible{background:var(--green);color:white}
 .art{display:flex;position:relative;align-items:center;justify-content:center;overflow:hidden;aspect-ratio:16/9;background:#e2e8ef;color:#5e6c80;font-size:12px}
 .art img{display:block;width:100%;height:100%;object-fit:cover}
 .art .tag{position:absolute;left:8px;bottom:8px;color:white;background:#132036dc;border-radius:5px;padding:3px 7px;font-weight:550;font-size:11px}

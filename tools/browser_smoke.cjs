@@ -49,8 +49,11 @@ async function waitFor(expression) {
   throw Error("Timeout for " + expression + " " + await evaluate("document.body.innerText.slice(-500)"));
 }
 
-async function clickButton(id) {
-  const point = await evaluate("(() => {const b = $('" + id + "'); b.scrollIntoView({block:'nearest'});" +
+function clickButton(id) {
+  return clickSelector("#" + id);
+}
+async function clickSelector(selector) {
+  const point = await evaluate("(() => {const b = document.querySelector(" + JSON.stringify(selector) + "); b.scrollIntoView({block:'nearest'});" +
     "const r = b.getBoundingClientRect(); return {x:r.left+r.width/2, y:r.top+r.height/2};})()");
   for (const type of ["mousePressed", "mouseReleased"])
     await send("Input.dispatchMouseEvent", {type, ...point, button:"left", clickCount:1});
@@ -266,6 +269,41 @@ async function testChartPreview() {
   assert.ok(Math.abs(after[3]-before[3])<.1 && Math.abs(after[4]-before[4])<.05);
 }
 
+async function testChartShortcut(eachMovie) {
+  const loads = "performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/detail') || e.name.endsWith('/local')).length";
+  const before = await evaluate(loads);
+  assert.ok(await evaluate("[...drawn.values()].every(tile=>tile.querySelector('.chartShortcut') && tile.offsetHeight<stride)"));
+  if (eachMovie) {
+    // Move between chart buttons without falling back to thumbnail navigation.
+    await evaluate("drawn.get(0).querySelector('.chartShortcut').focus()");
+    for (const [key, code] of [["ArrowRight",39], ["Enter",13]]) {
+      for (const type of ["keyDown","keyUp"]) {
+        const text = key === "Enter" && type === "keyDown" ? "\r" : "";
+        await send("Input.dispatchKeyEvent", {type, key, code:key, windowsVirtualKeyCode:code, text});
+      }
+      if (key === "ArrowRight")
+        assert.ok(await evaluate("document.activeElement===drawn.get(1).querySelector('.chartShortcut')"));
+    }
+  } else {
+    await clickSelector(".chartShortcut");
+  }
+  await waitFor(planned);
+  assert.ok(await evaluate("dialog.open && $('videoPanel').hidden && $('chartTab').getAttribute('aria-pressed')==='true'"));
+  assert.ok(await evaluate("!edit.source && !audio.hasAttribute('src') && !video.hasAttribute('src')"));
+  assert.equal(await evaluate(loads), before);
+  if (eachMovie) {
+    assert.ok(await evaluate("edit.song.file===rows[1].file"));
+    await clickButton("videoTab");
+    await waitFor("!edit.busy && edit.source && video.readyState>=2");
+    assert.ok(await evaluate("edit.label===rows[1].file && !songSeek.disabled"));
+  } else {
+    await evaluate("$('chartPlay').click()");
+    await waitFor("!$('chartAudio').paused");
+  }
+  await clickButton("close");
+  await waitFor("!edit && $('chartAudio').paused && !$('chartAudio').hasAttribute('src')");
+}
+
 async function testPreviewFallback() {
   // Recreate the old silent failure with a fresh page, missing module requests
   // and a browser which refuses the optional bitmap renderer.
@@ -343,7 +381,9 @@ async function test() {
   await evaluate("dialog.close()");
   await waitFor("!edit");
 
-  await evaluate("$('clear').click(); $('query').value='test song'; filter(); document.querySelector('.card').click()");
+  await evaluate("$('clear').click(); $('query').value='test song'; filter()");
+  await testChartShortcut(false);
+  await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && !songSeek.disabled");
   assert.ok(await evaluate("!edit.source && songSeek.max > 5.9"));
   await seekSong(2.3);
@@ -358,6 +398,7 @@ async function test() {
   await waitFor("!edit && audio.paused && !audio.hasAttribute('src')");
   await evaluate("$('each').click()");
   await waitFor("rows.length===3 && document.querySelectorAll('.art img').length===3 && [...document.images].every(i=>i.naturalWidth)");
+  await testChartShortcut(true);
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && edit.source && video.readyState>=2");
   assert.equal(await evaluate("edit.label"), "demo.mp4");

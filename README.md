@@ -34,7 +34,7 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 
 ## Review a song
 
-- **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Click a tile to inspect its chart and movie files.
+- **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Click the thumbnail or song details to open **Video editor**, or click **Charts & dance** on the tile to go straight to the preview.
 - **All fields** searches across song details and filenames. Choose **Song title**, **Artist**, **Song pack**, **Subtitle**, **Song folder**, **Movie filename**, **Audio filename** or **Chart filename** to narrow the search. For example, select **Artist** and enter `Apink` to exclude matches found only in titles or folders.
 - Searches ignore case and match all the words you type in any order. Changing the field keeps your query and sidebar filters. **Clear filters** resets the search to **All fields**. In **Each movie** view, a movie filename search shows only the matching files.
 - **Each movie** gives every local movie its own tile. This includes alternate movies, video banners and previews. The active choice is labeled separately. Folders without a movie still appear with artwork or a placeholder. Use **Tile size** to adjust the grid.
@@ -47,7 +47,7 @@ Omit `--read-only` to enable confirmed installs and undo. Add `--no-browser` to 
 
 ## Preview charts and footwork
 
-Click a song thumbnail and choose **Charts & dance**. Select a chart and difficulty, then press **Play**. The arrows and the 3D Footnotes dancer follow the selected chart’s local music. Preview works offline, including in read-only mode, and does not change any song or profile files.
+Click **Charts & dance** on any song tile, including in **Each movie** view. The preview opens directly and the movie loads only if you switch to **Video editor**. You can also reach the preview from the editor’s **Charts & dance** tab. Select a chart and difficulty, then press **Play**. The arrows and the 3D Footnotes dancer follow the selected chart’s local music. Preview works offline, including in read-only mode, and does not change any song or profile files.
 
 - Drag the timeline to inspect any passage, even while paused. **First step** jumps to one second before the first playable note when possible. Drag all the way left to hear the intro.
 - Change **Speed** from 0.5× to 1.25× to study the same footwork at different speeds. Changing the chart keeps your place in the song.
