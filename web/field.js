@@ -33,7 +33,6 @@ class Field {
       through = Math.max(through, end);
       return {...note, end, through, color:color(note, this.angles)};
     });
-    this.duration = through;
   }
 
   resize() {

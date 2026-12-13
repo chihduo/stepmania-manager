@@ -1,4 +1,5 @@
 """Read StepMania charts on demand without changing the library or the simfile."""
+from itertools import groupby
 import math
 import re
 
@@ -6,7 +7,7 @@ from catalog import MUSIC, decode, local_file, read_chart, suffix
 
 
 LANES = {"dance-single": 4, "dance-double": 8, "pump-single": 5, "pump-double": 10}
-HEADS = {"1": "Tap", "2": "Hold", "4": "Roll", "L": "Lift", "M": "Mine", "A": "Tap"}
+HEADS = {"1": "Tap", "2": "Hold", "4": "Roll", "L": "Lift", "M": "Mine", "A": "Tap", "F": "Fake"}
 ROWS = 48  # StepMania rows per beat
 
 
@@ -114,7 +115,7 @@ def timeline(tags):
     return points
 
 
-def read_notes(data, columns, points):
+def read_notes(data, columns, points, *, include_hidden=False):
     notes = []
     holds = {}
     event = 0
@@ -140,15 +141,83 @@ def read_notes(data, columns, points):
                     note = dict(beat=beat, col=col, type=HEADS[symbol])
                     if symbol in "24":
                         holds[col] = note
-                    if not warped and not point["fake"]:
-                        notes.append(note)
-                elif symbol not in "0FK":
+                    if warped or point["fake"] or symbol == "F":
+                        if not include_hidden:
+                            continue
+                        # AutoGen assigns lanes before the gameplay timing filter.
+                        note["hidden"] = True
+                    notes.append(note)
+                elif symbol not in "0K":
                     raise ValueError(f"Unknown note in measure {measure + 1}.")
     # Discard orphan heads just as NoteDataUtil does.
     notes = [n for n in notes if n["type"] not in ("Hold", "Roll") or "hold" in n]
-    if not any(note["type"] != "Mine" for note in notes):
+    if not any(note["type"] != "Mine" and not note.get("hidden") for note in notes):
         raise ValueError("No playable steps in this chart.")
     return notes
+
+
+def autogen_columns(notes, source, target):
+    """StepMania AutoGen for Pump → Dance. Return a lane per visible source note, or -1.
+
+    Adapted from NoteDataUtil.cpp (LoadOverlapped, LoadTransformedSlidingWindow
+    and RemoveStretch). See web/footnotes/StepMania-LICENSE.txt.
+    """
+    result = [-1] * len(notes)
+    lanes = [i % target for i in range(source)]
+    last_source = [-1] * target
+    last_end = [-ROWS] * target
+    previous_measure = changes = offset = 0
+    direction = 1
+    holds = {}
+    for beat, group in groupby(enumerate(notes), key=lambda pair: pair[1]["beat"]):
+        row = round(beat * ROWS)
+        measure = row // (4 * ROWS)
+        if source < target and measure != previous_measure:
+            # Pump Single → Dance Double slides one lane every four occupied
+            # measure changes. Defer the shift while a hold crosses this row.
+            previous_measure = measure
+            changes += 1
+            if changes >= 4 and not any(start < row - 1 and end >= row for start, end in holds.values()):
+                changes = 0
+                offset += direction
+                if offset in (0, target - source):
+                    direction *= -1
+
+        placed = {}
+        for index, note in group:
+            col = note["col"]
+            end = row + round(note.get("hold", 0) * ROWS)
+            if source < target:
+                dest = col + offset
+                if end > row:
+                    holds[col] = (row, end)
+            else:
+                # The engine uses the tail of a hold or roll for both the
+                # one-beat conflict check and the lane's last use.
+                dest = lanes[col]
+                if last_source[dest] != col and end - last_end[dest] < ROWS:
+                    for candidate in range(target):
+                        if last_end[candidate] < last_end[dest]:
+                            dest = candidate
+                    lanes[col] = dest
+                    if end - last_end[dest] < ROWS:
+                        continue
+                last_source[dest] = col
+                last_end[dest] = end
+            # SetTapNote replaces an earlier note on the same row and lane.
+            placed[dest] = index
+
+        # Dance Double accepts four-lane spans starting at 0, 1, 3 or 4.
+        # On an overextended jump only the leftmost ordinary tap survives.
+        if target == 8 and len(placed) > 1:
+            left, right = min(placed), max(placed)
+            if not any(start <= left and right < start + 4 for start in (0, 1, 3, 4)):
+                taps = [dest for dest in sorted(placed) if notes[placed[dest]]["type"] == "Tap"]
+                for dest in taps[1:]:
+                    del placed[dest]
+        for dest, index in placed.items():
+            result[index] = dest
+    return [dest for note, dest in zip(notes, result) if not note.get("hidden")]
 
 
 def preview(folder, song, key, media):
@@ -158,8 +227,16 @@ def preview(folder, song, key, media):
         if choice["key"] != key:
             continue
         points = timeline(tags)
-        notes = read_notes(data, LANES[choice["layout"]], points)
+        pump = choice["layout"].startswith("pump-")
+        columns = LANES[choice["layout"]]
+        notes = read_notes(data, columns, points, include_hidden=pump)
         result = dict(**choice, points=points, notes=notes)
+        if pump:
+            # Only the columns differ. Keep one copy of the music, timing
+            # and note data so the browser can switch layouts during playback.
+            result["autogen"] = {layout: autogen_columns(notes, columns, LANES[layout])
+                                 for layout in ("dance-single", "dance-double")}
+            result["notes"] = [note for note in notes if not note.get("hidden")]
         name = tags.get("MUSIC") or song["music"]
         try:
             if not name or suffix(name) not in MUSIC:

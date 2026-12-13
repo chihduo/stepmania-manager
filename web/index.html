@@ -123,6 +123,14 @@
       </select></label>
       <button type="button" id="movePrefs" aria-haspopup="dialog" disabled>Move preferences</button>
     </div>
+    <div id="chartLayouts" hidden>
+      <div class="views" role="group" aria-label="Pump chart preview layout">
+        <button type="button" id="originalPIU" value="" aria-pressed="true">Original PIU</button>
+        <button type="button" id="ddrSingle" value="dance-single" aria-pressed="false">DDR Single</button>
+        <button type="button" id="ddrDouble" value="dance-double" aria-pressed="false">DDR Double</button>
+      </div>
+      <span id="layoutInfo" role="status"></span>
+    </div>
     <div id="chartMessage" role="status"></div>
     <div id="footingError" role="alert"></div>
     <div id="footingNotice" hidden>

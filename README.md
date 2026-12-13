@@ -58,6 +58,14 @@ The preview reads Dance Single, Dance Double, Pump Single and Pump Double charts
 
 Footnotes plans the steps when you select a chart. You can review the arrows during planning. If the bot cannot plan a route, the chart stays available. Missing local music gives a silent preview. Footnotes shows one suggested way to play a chart and may flag moves that exceed its speed limit.
 
+### Preview a Pump chart on a DDR pad
+
+In **Charts & dance**, select a **Pump Single** or **Pump Double** chart. Choose **DDR Single** for four panels or **DDR Double** for eight. **Original PIU** brings back the five- or ten-panel chart. Switch while playing or paused to compare the same passage. The arrows and Footnotes dancer use the selected layout together. Your choice carries across Pump difficulties until you close the song.
+
+The manager uses StepMania’s AutoGen rules for the selected chart. It keeps the original timing, including stops and tempo changes. AutoGen can omit notes when lanes are occupied or a jump spans too much of a double pad. The preview shows how many notes it omitted. The difficulty and meter in the chart list describe the original chart.
+
+This is a preview only. The manager leaves the song files and game settings unchanged.
+
 ### Choose the dancer’s footing
 
 In **Charts & dance**, change **Footing** while playing or paused. The new plan picks up at the current position and keeps your camera angle. The fast step count uses the original song speed, so slowing down playback lets you study the same steps.
@@ -118,7 +126,9 @@ Use `python3 tools/browser_smoke.py` for the optional packaged browser test. It 
 
 ### Footnotes integration
 
-See the [chart and dance preview](docs/screenshots/charts.png) and [move preferences](docs/screenshots/moves.png). The browser runs one worker per footing plan. It uses the same timing conversions as the note field. A new plan replaces the previous worker without restarting audio. If the browser declines the bitmap renderer, a 2D canvas displays the same frames.
+See the [chart and dance preview](docs/screenshots/charts.png), [Pump to DDR preview](docs/screenshots/autogen.png) and [move preferences](docs/screenshots/moves.png). The browser runs one worker per footing plan. It uses the same timing conversions as the note field. A new plan replaces the previous worker without restarting audio. If the browser declines the bitmap renderer, a 2D canvas displays the same frames.
+
+The Pump preview adapts the lane assignment and reach checks in [StepMania’s NoteDataUtil.cpp](https://github.com/chihduo/stepmania/blob/599108fe90bc83d7490349ef02399f793c54b3e9/src/NoteDataUtil.cpp). The server sends two column maps with each Pump chart. The browser can switch layouts without fetching the chart again.
 
 The adapter in tools/footnotes/ derives from [StepMania’s Footnotes runtime](https://github.com/chihduo/stepmania/tree/599108fe90bc83d7490349ef02399f793c54b3e9/Utils/Footnotes). The bundle uses [Footnotes db54eab](https://github.com/chihduo/footnotes/tree/db54eab12493911fcbd6cf46310afea8ea8dba65) and Three.js 0.187.0. The head and hands use the CC0 MakeHuman base mesh. License notices are in web/footnotes/.
 

@@ -2,6 +2,7 @@ function createChartPreview() {
   const choice = $("chartChoice"), panel = $("chartPanel"), bar = panel.querySelector(".chartBar");
   const music = $("chartAudio"), seek = $("chartSeek"), rate = $("chartRate");
   const canvas = $("dancer");
+  const layouts = $("chartLayouts"), layoutButtons = layouts.querySelectorAll("button");
   const initialView = {azimuth:0, elevation:Math.PI/4, zoom:1};
   const style = $("footingStyle"), moveDialog = $("moveDialog");
   const moveKeys = ["swing", "crossed", "bracket"];
@@ -80,7 +81,7 @@ function createChartPreview() {
     // Reset either kind of canvas without creating a context during cleanup.
     canvas.width = canvas.width;
     $("chartInfo").textContent = $("coaching").textContent = "";
-    $("chartStage").hidden = bar.hidden = $("footingNotice").hidden = true;
+    $("chartStage").hidden = layouts.hidden = bar.hidden = $("footingNotice").hidden = true;
     style.disabled = $("movePrefs").disabled = true;
   }
 
@@ -103,8 +104,8 @@ function createChartPreview() {
         const group = node("optgroup");
         group.label = file;
         const options = charts.filter(chart => chart.file === file);
-        const layouts = ["dance-single", "dance-double", "pump-single", "pump-double"];
-        options.sort((a,b) => layouts.indexOf(a.layout) - layouts.indexOf(b.layout) || Number(a.meter) - Number(b.meter));
+        const order = ["dance-single", "dance-double", "pump-single", "pump-double"];
+        options.sort((a,b) => order.indexOf(a.layout) - order.indexOf(b.layout) || Number(a.meter) - Number(b.meter));
         for (const chart of options) {
           const layout = chart.layout.split("-").map(s => s[0].toUpperCase() + s.slice(1)).join(" ");
           const label = [layout, [chart.difficulty, chart.meter].filter(Boolean).join(" "),
@@ -126,6 +127,45 @@ function createChartPreview() {
     }
   }
 
+  // Both the field and Footnotes use the same ordered set of notes. Keep
+  // the original untouched so switching back restores every Pump step.
+  function setLayout(p, target) {
+    const source = p.source;
+    const columns = source.autogen?.[target];
+    let chart = source;
+    if (columns) {
+      const notes = [];
+      source.notes.forEach((note, i) => {
+        if (columns[i] >= 0) notes.push({...note, col:columns[i]});
+      });
+      notes.sort((a, b) => a.beat - b.beat || a.col - b.col);
+      chart = {layout:target, notes, points:source.points};
+    }
+    const steps = chart.notes.filter(n => n.type !== "Mine");
+    p.field = new Field($("notes"), chart, p.timing);
+    p.chart = chart;
+    p.first = Math.max(0, steps[0].second - 1);
+    $("chartStage").classList.toggle("double", chart.layout.endsWith("double"));
+    $("chartInfo").textContent = pretty(steps.length) + " notes";
+    if (source.autogen) {
+      for (const button of layoutButtons) button.setAttribute("aria-pressed", String(button.value === target));
+      const removed = p.originalCount - steps.length;
+      const detail = columns ? "StepMania AutoGen · Preview only" : "Original chart";
+      $("layoutInfo").textContent = p.field.count + " panels · " + detail +
+        (removed ? " · " + pretty(removed) + (removed === 1 ? " note omitted" : " notes omitted") : "");
+    }
+    p.field.resize();
+  }
+
+  for (const button of layoutButtons) button.onclick = () => {
+    const p = current;
+    if (!p?.source?.autogen || button.getAttribute("aria-pressed") === "true") return;
+    edit.pumpTarget = button.value;
+    setLayout(p, button.value);
+    prepareDancer(p);
+    refresh(p);
+  };
+
   choice.onchange = () => loadChart(current?.field ? position(current) : undefined);
   async function loadChart(start) {
     stopPreview();
@@ -137,25 +177,40 @@ function createChartPreview() {
       if (current !== p) return;
       $("where").textContent = edit.song.path + " / " + chart.file;
       const timing = p.timing = chartTiming(chart.points);
-      for (const note of chart.notes) note.second = timing.seconds(note.beat);
-      const steps = chart.notes.filter(n => n.type !== "Mine");
-      p.field = new Field($("notes"), chart, timing);
-      p.first = Math.max(0, steps[0].second - 1);
-      p.duration = chart.duration || Math.max(1, p.field.duration + 2);
+      p.source = chart;
+      p.originalCount = 0;
+      let lastSecond = -Infinity;
+      for (const note of chart.notes) {
+        note.second = timing.seconds(note.beat);
+        if (note.type !== "Mine") p.originalCount++;
+        if (!chart.duration) {
+          const end = note.hold ? timing.seconds(note.beat + note.hold) : note.second;
+          lastSecond = Math.max(lastSecond, end);
+        }
+      }
+      // Keep the same silent timeline even if AutoGen omits a final step.
+      p.duration = chart.duration || Math.max(1, lastSecond + 2);
       p.rate = Number(rate.value);
       p.sound = !!chart.audio;
       seek.max = p.duration;
-      $("chartInfo").textContent = pretty(steps.length) + " notes";
       $("chartMessage").textContent = chart.music_error ? chart.music_error + " Previewing silently." : "";
-      $("chartStage").classList.toggle("double", chart.layout.endsWith("double"));
       $("chartStage").hidden = bar.hidden = false;
+      layouts.hidden = !chart.autogen;
+      let target = "";
+      if (chart.autogen) {
+        for (const button of layoutButtons) {
+          const map = chart.autogen[button.value];
+          button.disabled = !!button.value && !chart.notes.some((n, i) => n.type !== "Mine" && map?.[i] >= 0);
+          button.title = button.disabled ? "AutoGen could not keep any playable steps in this layout." : "";
+          if (!button.disabled && button.value === edit.pumpTarget) target = button.value;
+        }
+      }
+      setLayout(p, target);
       if (p.sound) {
         music.src = "media/" + chart.audio;
         music.playbackRate = p.rate;
       }
-      p.field.resize();
       setPosition(start ?? p.first);
-      p.chart = chart;
       style.disabled = $("movePrefs").disabled = false;
       prepareDancer(p);
     } catch (error) {

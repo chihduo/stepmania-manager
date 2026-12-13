@@ -32,6 +32,8 @@ def fixtures(game):
         b"\r\n0001\r\n1000\r\n0100\r\n0010\r\n;\r\n"
         b"#NOTES:dance-single:Brackets:Hard:8:0,0,0,0,0:\r\n0000\r\n0000\r\n0000\r\n0000\r\n,"
         b"\r\n0101\r\n1101\r\n1000\r\n0000\r\n;\r\n"
+        b"#NOTES:pump-double:Wide:Hard:10:0,0,0,0,0:\r\n0000000000\r\n,"
+        b"\r\n1000000100\r\n0100100000\r\n0010010000\r\n0001001000\r\n;\r\n"
     )
     ffmpeg = ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i"]
     subprocess.run([*ffmpeg, "sine=frequency=440:duration=6", folder / "test.mp3"], check=True)

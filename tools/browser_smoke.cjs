@@ -175,6 +175,41 @@ async function testMoveConflict() {
   await waitFor(planned);
 }
 
+async function testPumpLayouts() {
+  assert.ok(await evaluate("!$('chartLayouts').hidden && $('originalPIU').getAttribute('aria-pressed')==='true'"));
+  await waitFor("!$('chartAudio').seeking");
+  const source = await evaluate("[$('chartAudio').currentTime, $('chartAudio').src, $('beatInfo').textContent]");
+  await evaluate("window.pumpImage=$('notes').toDataURL(); window.pumpPose=$('dancer').toDataURL()");
+  await clickButton("ddrSingle");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('layoutInfo').textContent.includes('4 panels') && !$('chartStage').classList.contains('double')"));
+  assert.ok(await evaluate("$('notes').toDataURL()!==pumpImage && $('dancer').toDataURL()!==pumpPose"));
+  assert.deepEqual(await evaluate("[$('chartAudio').currentTime, $('chartAudio').src, $('beatInfo').textContent]"), source);
+  await clickButton("movePrefs");
+  assert.ok(await evaluate("!$('swing').disabled && !$('crossed').disabled"));
+  await clickButton("cancelMoves");
+  await clickButton("originalPIU");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('notes').toDataURL()===pumpImage && $('dancer').toDataURL()===pumpPose"));
+  await clickButton("chartPlay");
+  await waitFor("!$('chartAudio').paused");
+  await clickButton("ddrDouble");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('layoutInfo').textContent.includes('8 panels') && $('chartStage').classList.contains('double')"));
+  assert.ok(await evaluate("!$('chartAudio').paused && $('chartAudio').playbackRate===.5 && $('chartAudio').currentTime>" + source[0]));
+  // The second source is a silent Pump Double chart. The preferred preview
+  // follows the song, and wide jumps lose taps only in the Dance layout.
+  await evaluate("$('chartChoice').selectedIndex=4; $('chartChoice').dispatchEvent(new Event('change'))");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('ddrDouble').getAttribute('aria-pressed')==='true' && $('chartInfo').textContent==='6 notes'"));
+  assert.ok(await evaluate("$('layoutInfo').textContent.includes('2 notes omitted') && !$('chartAudio').hasAttribute('src')"));
+  await evaluate("$('chartSeek').value=2.7; $('chartSeek').dispatchEvent(new Event('input')); $('chartPlay').click()");
+  await waitFor("$('chartSeek').valueAsNumber>2.8");
+  await clickButton("originalPIU");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('chartSeek').valueAsNumber>2.8 && $('chartInfo').textContent==='8 notes' && $('layoutInfo').textContent.includes('10 panels')"));
+}
+
 async function testChartPreview() {
   const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
   const before = await evaluate(state);
@@ -183,7 +218,8 @@ async function testChartPreview() {
   assert.ok(await evaluate("$('chartTab').getAttribute('aria-pressed')==='true' && $('videoPanel').hidden"));
   await waitFor(planned);
   assert.ok(await evaluate("audio.paused && video.paused && $('videoPanel').hidden"));
-  assert.equal(await evaluate("$('chartChoice').options.length"), 4);
+  assert.equal(await evaluate("$('chartChoice').options.length"), 5);
+  assert.ok(await evaluate("$('chartLayouts').hidden"));
   assert.ok(await evaluate("$('chartChoice').selectedOptions[0].text.includes('Dance Single · Easy 3')"));
   // First playable step at beat 3, 120 BPM and +0.25 offset. Allow one second of lead-in.
   assert.ok(await evaluate("Math.abs($('chartAudio').currentTime-.25)<.02"));
@@ -208,10 +244,10 @@ async function testChartPreview() {
   await clickButton("movePrefs");
   assert.ok(await evaluate("$('swing').disabled && $('crossed').disabled && !$('bracket').disabled"));
   await clickButton("cancelMoves");
-  await evaluate("$('chartPlay').click()");
-  await waitFor("!$('chartAudio').paused");
+  await testPumpLayouts();
   await evaluate("$('chartChoice').selectedIndex=2; $('chartChoice').dispatchEvent(new Event('change'))");
   await waitFor(planned);
+  assert.ok(await evaluate("$('chartLayouts').hidden"));
   assert.ok(await evaluate("$('chartMessage').textContent.includes('silently') && $('where').textContent.endsWith('Inactive.sm')"));
   assert.ok(await evaluate("!$('chartAudio').hasAttribute('src') && $('chartInfo').textContent==='7 notes'"));
   // Beat 1 starts at .75, hits at 1.25, and ends at 1.50. Beat 2 warps to 3.

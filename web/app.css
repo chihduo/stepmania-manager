@@ -127,6 +127,10 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 .chartTools label{font-weight:600}
 .chartTools select{font-weight:450;max-width:100%;padding:7px 10px}
 #chartChoice{flex:1;max-width:490px}
+#chartLayouts{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px}
+#chartLayouts button{padding:5px 11px}
+#layoutInfo{color:var(--soft);font-variant-numeric:tabular-nums}
+#chartLayouts:not([hidden])~#chartStage{--layout-height:48px}
 #chartInfo,#chartClock{color:var(--soft);font-size:13px}
 #chartMessage:not(:empty),#footingError:not(:empty){padding:12px 0 0;color:var(--warn)}
 #footingNotice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;margin-top:10px;border-radius:8px;color:var(--green);background:var(--pale);font-size:13px}
@@ -143,9 +147,9 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #moveForm .row{flex-wrap:wrap}
 #restoreMoves{margin-right:auto}
 #fastSteps{font-size:12px;margin-right:auto;color:#cfdfeb}
-#chartStage{display:grid;grid-template-columns:37% minmax(0,1fr);border-radius:11px;overflow:hidden;margin:14px 0;height:clamp(310px,calc(94dvh - 238px),610px)}
+#chartStage{display:grid;grid-template-columns:37% minmax(0,1fr);border-radius:11px;overflow:hidden;margin:14px 0;height:clamp(310px,calc(94dvh - 238px - var(--layout-height,0px)),610px)}
 #chartStage.double{grid-template-columns:48% minmax(0,1fr)}
-#footingNotice:not([hidden])~#chartStage{height:clamp(260px,calc(94dvh - 300px),610px)}
+#footingNotice:not([hidden])~#chartStage{height:clamp(260px,calc(94dvh - 300px - var(--layout-height,0px)),610px)}
 #studio,#lanes{position:relative;overflow:hidden}
 #studio{background:radial-gradient(ellipse at 50% 62%,#355268,#203449 64%,#192a40);color:#eef6fc}
 #lanes{background:linear-gradient(#121f34,#101828);border-right:1px solid #415168}
@@ -169,7 +173,7 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   .chartTools{gap:10px;flex-wrap:wrap}
   .chartTools label:first-child{flex-basis:calc(100% - 110px)}
   #chartChoice{max-width:none}
-  #chartStage{height:clamp(280px,calc(94dvh - 290px),590px)}
+  #chartStage{height:clamp(280px,calc(94dvh - 290px - var(--layout-height,0px)),590px)}
 }
 @media(max-width:730px){
   .dialogHeader{flex-wrap:wrap}
@@ -181,8 +185,8 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   #chartInfo{flex:1}
   #fastSteps{display:none}
   #movePrefs,.chartTools select{padding:6px 8px}
-  #footingNotice:not([hidden])~#chartStage{height:clamp(250px,calc(94dvh - 448px),440px)}
-  #chartStage{grid-template-columns:40% 60%;height:clamp(250px,calc(94dvh - 350px),440px)}
+  #footingNotice:not([hidden])~#chartStage{height:clamp(250px,calc(94dvh - 448px - var(--layout-height,0px)),440px)}
+  #chartStage{grid-template-columns:40% 60%;height:clamp(250px,calc(94dvh - 350px - var(--layout-height,0px)),440px)}
   .studioTop{inset:8px 7px auto;font-size:12px}
   .studioTop strong:before{display:none}
   #resetView{font-size:11px;padding:4px 6px}
@@ -193,11 +197,14 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
   #chartPlay,#firstStep{width:auto;padding:7px 9px}
 }
 @media(max-width:530px){
+  #chartLayouts{font-size:12px}
+  #chartLayouts button{padding:5px 3px}
+  #chartLayouts:not([hidden])~#chartStage{--layout-height:68px}
   #moveDialog{padding:15px}
   #moveForm label{grid-template-columns:1fr;gap:6px;padding:10px 0}
   #moveForm button{font-size:13px;padding:7px 9px}
   .chartTools label{gap:5px}
   .chartTools select{padding-inline:6px}
   #movePrefs{margin-left:auto;font-size:12px}
-  #chartStage{height:clamp(245px,calc(94dvh - 410px),410px)}
+  #chartStage{height:clamp(245px,calc(94dvh - 410px - var(--layout-height,0px)),410px)}
 }
