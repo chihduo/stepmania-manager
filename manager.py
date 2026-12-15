@@ -19,13 +19,14 @@ import webbrowser
 from catalog import Catalog, ROOTS, digest, local_file
 import chartedit
 import install
+import noteskin
 import steps
 from media import MAX_FILE, Media, search, video_id, youtube_quality
 
 WEB = Path(__file__).resolve().parent / "web"
 # Two browser entry points. Keep the editor and its tab controls in one
 # response, and only send the large Footnotes runtime when a chart needs it.
-EDITOR_SCRIPTS = ("app.js", "timing.js", "field.js", "preview.js", "chart-editor.js")
+EDITOR_SCRIPTS = ("app.js", "timing.js", "noteskin.js", "field.js", "preview.js", "chart-editor.js")
 WORKER_SCRIPTS = ("timing.js", "stage.js", "footnotes/dancer.js", "dance-worker.js")
 DEFAULT_FOOTING = {
     "style": "Minimal effort",
@@ -283,6 +284,12 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= limit:
                 return self.send_error(413)
             return self.respond(app.command(path, json.loads(self.rfile.read(length))))
+        skin = re.fullmatch(r"noteskin/(dance|pump)(?:/([a-zA-Z0-9]+))?", path)
+        if skin:
+            if not skin[2]:
+                return self.respond(noteskin.manifest(app.catalog.game, skin[1]))
+            file = noteskin.texture(app.catalog.game, skin[1], skin[2])
+            return self.send_file(file, "image/png") if file else self.send_error(404)
         if path == "smeditor/app/index.html" or re.fullmatch(
                 r"smeditor/assets/(?:font/|svg/|icon/)?[\w. -]+\.(?:js|css|woff2|png|svg|wav|ico)", path):
             self.editor_page = path == "smeditor/app/index.html"

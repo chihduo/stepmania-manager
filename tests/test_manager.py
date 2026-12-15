@@ -15,6 +15,7 @@ import catalog
 import install
 import manager
 import media
+import noteskin
 
 CHART = (b"\xef\xbb\xbf#TITLE:Demo;\r\n#ARTIST:Test;\r\n#MUSIC:track.wav;\r\n"
          b"#BGCHANGES:;\r\n#NOTEDATA:;\r\n#NOTES:\r\n0000\r\n;\r\n")
@@ -249,6 +250,23 @@ class Library(unittest.TestCase):
             self.assertEqual(reopened.list_songs()["footing"], manager.DEFAULT_FOOTING)
         self.assertEqual(snapshot(self.game), before)
 
+    def test_default_noteskin_sheets(self):
+        for layout, sheets in noteskin.SHEETS.items():
+            with self.subTest(layout=layout):
+                self.assertFalse(noteskin.manifest(self.game, layout))
+                for name, width, height in sheets.values():
+                    path = self.game / "NoteSkins" / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    # Only headers are needed for the server's dimension check.
+                    path.write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+                                     + width.to_bytes(4, "big") + height.to_bytes(4, "big"))
+                before = snapshot(self.game)
+                self.assertEqual(noteskin.manifest(self.game, layout),
+                                 {key: f"noteskin/{layout}/{key}" for key in sheets})
+                self.assertEqual(before, snapshot(self.game))
+                path.write_bytes(b"unrecognized sheet")
+                self.assertFalse(noteskin.manifest(self.game, layout))
+
     def test_read_only_and_http(self):
         app = manager.Manager(self.game, self.cache, True)
         with app.scan_lock:
@@ -269,6 +287,25 @@ class Library(unittest.TestCase):
                 source = reply.read()
                 self.assertIn(marker, source)
                 self.assertIn(b"function chartTiming", source)
+        with urllib.request.urlopen(url + "noteskin/dance") as reply:
+            self.assertEqual(json.load(reply), {})
+        receptor = self.game / "NoteSkins/dance/default/_receptor (doubleres).png"
+        receptor.parent.mkdir(parents=True)
+        source = manager.WEB / "smeditor/assets/base-D9F4mYP2.png"
+        # A valid PNG of the wrong dimensions and arbitrary keys are rejected.
+        shutil.copyfile(source, receptor)
+        for path in ("noteskin/dance/receptor", "noteskin/pump/unknown", "noteskin/other/arrow"):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(url + path)
+            self.assertEqual(error.exception.code, 404)
+        valid = manager.WEB / "smeditor/assets/downLeftReceptor-YoMKTGDP.png"
+        shutil.copyfile(valid, receptor)
+        with urllib.request.urlopen(url + "noteskin/dance/receptor") as reply:
+            self.assertEqual(reply.headers.get_content_type(), "image/png")
+            self.assertEqual(reply.read(), valid.read_bytes())
+        receptor.unlink()
+        receptor.symlink_to(valid)
+        self.assertIsNone(noteskin.texture(self.game, "dance", "receptor"))
         with urllib.request.urlopen(url + "clap.ogg") as reply:
             self.assertEqual(reply.headers.get_content_type(), "audio/ogg")
             self.assertEqual(hashlib.sha256(reply.read()).hexdigest(),

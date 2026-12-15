@@ -186,7 +186,21 @@ async function testVideoSearch() {
   await evaluate("restoreFetch()");
 }
 
-const planned = "!$('chartStage').hidden && !$('danceStatus').textContent && $('coaching').textContent.length>0";
+const planned = "!$('chartStage').hidden && !$('chartSkin').disabled && !$('danceStatus').textContent && $('coaching').textContent.length>0";
+
+async function testSkins() {
+  // This disposable installation has songs but no game NoteSkins.
+  assert.ok(await evaluate("$('chartSkin').options[0].disabled && $('chartSkin').title.includes('SM4')"));
+  const position = "[$('chartAudio').paused,$('chartAudio').currentTime,$('chartSeek').value,$('beatInfo').textContent]";
+  const before = await evaluate(position);
+  await evaluate("window.skinned=$('notes').toDataURL(); window.pad=$('dancer').toDataURL();" +
+    "$('chartSkin').value='simple'; $('chartSkin').dispatchEvent(new Event('change'))");
+  await waitFor("$('notes').toDataURL()!==skinned && $('dancer').toDataURL()!==pad");
+  assert.deepEqual(await evaluate(position), before);
+  await evaluate("$('chartSkin').value='smeditor'; $('chartSkin').dispatchEvent(new Event('change'))");
+  await waitFor("$('notes').toDataURL()===skinned && $('dancer').toDataURL()===pad");
+  assert.deepEqual(await evaluate(position), before);
+}
 
 async function testFooting() {
   assert.equal(await evaluate("$('footingStyle').value"), "Minimal effort");
@@ -270,6 +284,7 @@ async function testSyncCheck() {
 }
 
 async function testPumpLayouts() {
+  assert.ok(await evaluate("$('chartSkin').title.includes('Fiesta')"));
   assert.ok(await evaluate("!$('chartLayouts').hidden && $('originalPIU').getAttribute('aria-pressed')==='true'"));
   await waitFor("!$('chartAudio').seeking");
   const source = await evaluate("[$('chartAudio').currentTime, $('chartAudio').src, $('beatInfo').textContent]");
@@ -279,6 +294,7 @@ async function testPumpLayouts() {
   await evaluate("window.pumpImage=$('notes').toDataURL(); window.pumpPose=$('dancer').toDataURL()");
   await clickButton("ddrSingle");
   await waitFor(planned);
+  assert.ok(await evaluate("$('chartSkin').title.includes('SM4')"));
   assert.ok(await evaluate("$('layoutInfo').textContent.includes('4 panels') && !$('chartStage').classList.contains('double')"));
   assert.ok(await evaluate("$('notes').toDataURL()!==pumpImage && $('dancer').toDataURL()!==pumpPose"));
   assert.deepEqual(await evaluate("[$('chartAudio').currentTime, $('chartAudio').src, $('beatInfo').textContent]"), source);
@@ -378,6 +394,7 @@ async function testChartPreview() {
   await evaluate("$('chartSeek').value=2.05;$('chartSeek').dispatchEvent(new Event('input'))");
   await waitFor("!$('chartAudio').seeking && $('dancer').toDataURL()!==poseImage && $('notes').toDataURL()!==noteImage");
   assert.ok(await evaluate("$('beatInfo').textContent.includes('Beat 4.6') && $('chartAudio').paused"));
+  await testSkins();
   await testFooting();
   await evaluate("$('chartRate').value='0.5'; $('chartRate').dispatchEvent(new Event('change')); $('chartPlay').click()");
   await waitFor("!$('chartAudio').paused && $('chartAudio').currentTime>2.25");
@@ -495,7 +512,7 @@ async function testPreviewFallback() {
   // Recreate the old silent failure with a fresh page, missing module requests
   // and a browser which refuses the optional bitmap renderer.
   await send("Network.enable");
-  await send("Network.setBlockedURLs", {urls:["*/preview.js", "*/field.js", "*/timing.js"]});
+  await send("Network.setBlockedURLs", {urls:["*/preview.js", "*/field.js", "*/timing.js", "*/smeditor/assets/*.png"]});
   await send("Page.addScriptToEvaluateOnNewDocument", {source:
     "window.fallbackTest=true; const context=HTMLCanvasElement.prototype.getContext;" +
     "HTMLCanvasElement.prototype.getContext=function(type,...args){" +
@@ -506,6 +523,7 @@ async function testPreviewFallback() {
   await waitFor("edit && !edit.busy");
   await clickButton("chartTab");
   await waitFor(planned);
+  assert.ok(await evaluate("$('chartSkin').value==='simple' && $('notes').toDataURL().length>1000"));
   assert.ok(await evaluate("$('dancer').getContext('2d') && $('dancer').toDataURL().length>10000"));
   assert.equal(await evaluate("$('footingStyle').value"), "Alternating");
   assert.ok(await evaluate("!edit.allowedMoves.size && footing.moves.bracket==='exclude' && !$('footingError').textContent"));

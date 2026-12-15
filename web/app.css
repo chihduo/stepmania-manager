@@ -133,10 +133,11 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 .views button:hover{color:var(--green)}
 #chartPanel{padding:15px 22px 18px}
 .chartTools,.chartBar{font-variant-numeric:tabular-nums;gap:18px}
+.chartTools{gap:12px}
 .chartTools label:first-child{flex:1;min-width:0}
 .chartTools label{font-weight:600}
 .chartTools select{font-weight:450;max-width:100%;padding:7px 10px}
-#chartChoice{flex:1;max-width:490px}
+#chartChoice{flex:1;min-width:0;max-width:490px}
 #chartLayouts{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px}
 #chartLayouts button{padding:5px 11px}
 #layoutInfo{color:var(--soft);font-variant-numeric:tabular-nums}
@@ -191,7 +192,7 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #chartPlay{width:100px}
 #chartClock{white-space:nowrap}
 #chartSeek{flex:1;min-width:0;margin:0 4px}
-@media(max-width:970px){
+@media(max-width:1100px){
   .chartTools{gap:10px;flex-wrap:wrap}
   .chartTools label:first-child{flex-basis:calc(100% - 110px)}
   #chartChoice{max-width:none}

@@ -4,7 +4,8 @@
 export class Stage {
   constructor(geometry, double) {
     this.double = double;
-    this.meshes = geometry.map(([vertices, triangles]) => ({
+    this.meshes = geometry.map(([vertices, triangles, column]) => ({
+      column,
       vertices:new Float32Array(vertices), triangles:new Uint32Array(triangles),
       projected:new Float32Array(vertices.byteLength / 36 * 6)
     }));
@@ -24,9 +25,17 @@ export class Stage {
     const ca = Math.cos(azimuth), sa = Math.sin(azimuth);
     const ce = Math.cos(elevation), se = Math.sin(elevation);
     const scale = zoom * Math.min(height * (this.double ? .43 : .49), width / (this.double ? 2.95 : 2.1));
-    this.meshes.forEach(({vertices:v, triangles:t, projected:p}, index) => {
+    const centerY = height * (this.double ? .67 : .715);
+    this.meshes.forEach(({vertices:v, triangles:t, projected:p, column}, index) => {
       const m = pose.subarray(20 * index, 20 * index + 20);
       if (!m[19]) return;
+      if (column >= 0 && this.panels) {
+        const along = sa*m[12] + ca*m[14];
+        this.panel(this.panels[column % this.panels.length],
+          width*.5 + scale*(ca*m[12] - sa*m[14]), centerY - scale*(ce*m[13] - se*along),
+          se*m[13] + ce*along, scale, ca, sa, ce, se);
+        return;
+      }
       // Inverse transpose up to a common scale. Limbs stretch as the dancer steps.
       const xx=m[5]*m[10]-m[6]*m[9], xy=m[6]*m[8]-m[4]*m[10], xz=m[4]*m[9]-m[5]*m[8];
       const yx=m[9]*m[2]-m[10]*m[1], yy=m[10]*m[0]-m[8]*m[2], yz=m[8]*m[1]-m[9]*m[0];
@@ -37,7 +46,7 @@ export class Stage {
         const z = m[2]*v[i] + m[6]*v[i+1] + m[10]*v[i+2] + m[14];
         const along = sa*x + ca*z;
         p[j] = width * .5 + scale * (ca*x - sa*z);
-        p[j+1] = height * (this.double ? .67 : .715) - scale * (ce*y - se*along);
+        p[j+1] = centerY - scale * (ce*y - se*along);
         p[j+2] = se*y + ce*along;
         const nx = xx*v[i+3] + yx*v[i+4] + zx*v[i+5];
         const ny = xy*v[i+3] + yy*v[i+4] + zy*v[i+5];
@@ -53,6 +62,34 @@ export class Stage {
     });
     this.ctx.putImageData(this.image, 0, 0);
     return this.canvas.transferToImageBitmap();
+  }
+
+  // Invert the orthographic camera on the horizontal pad. Using the same
+  // depth buffer as the meshes keeps labels beneath shoes at every angle.
+  panel(stamp, cx, cy, depth, scale, ca, sa, ce, se) {
+    const {width, height, data} = this.image;
+    const size = .226 * scale;  // The tile is .308 world units wide.
+    const radius = size * (Math.abs(ca) + Math.abs(sa)) / 2;
+    const left = Math.max(0, Math.ceil(cx-radius)), right = Math.min(width-1, cx+radius);
+    const top = Math.max(0, Math.ceil(cy-se*radius)), bottom = Math.min(height-1, cy+se*radius);
+    const pixels = stamp.width / size;
+    for (let y = top; y <= bottom; y++) {
+      const along = (y-cy)/se;
+      const z = depth + ce*along/scale;
+      for (let x = left; x <= right; x++) {
+        const i = y*width+x;
+        if (z <= this.depth[i]) continue;
+        const u = Math.floor((ca*(x-cx) + sa*along)*pixels + stamp.width/2);
+        const v = Math.floor((ca*along - sa*(x-cx))*pixels + stamp.height/2);
+        if (u < 0 || u >= stamp.width || v < 0 || v >= stamp.height) continue;
+        // Blend onto the tile without raising its depth above a resting shoe.
+        const src = 4*(v*stamp.width+u), alpha = stamp.data[src+3]/255;
+        if (!alpha) continue;
+        for (let j = 0; j < 3; j++) {
+          data[4*i+j] += (stamp.data[src+j] - data[4*i+j])*alpha;
+        }
+      }
+    }
   }
 
   triangle(p, a, b, c, alpha) {

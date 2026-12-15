@@ -65,6 +65,7 @@ The editor asks before discarding unsaved changes. There is no automatic write t
 Click **Charts & dance** on any song tile, including in **Each movie** view. The preview opens directly and the movie loads only if you switch to **Video editor**. You can also reach the preview from the editor’s **Charts & dance** tab. Select a chart and difficulty, then press **Play**. The arrows and the 3D Footnotes dancer follow the selected chart’s local music. Preview works offline, including in read-only mode, and does not change any song or profile files.
 
 - **Charts & dance** opens paused at **0:00.0** each time, including when you return from **Video editor**. Drag the timeline to inspect any passage, or click **First step** to jump to one second before the first playable note when possible.
+- **Skin** changes the scrolling notes and the markings under the dancer without interrupting playback. The preview uses **StepMania** artwork from your game’s `NoteSkins/` folder by default. If those images are missing or incompatible, **SMEditor** supplies SM4 for Dance and Fiesta for Pump. Choose **Simple** for the original shapes. Your choice lasts until you reload the page.
 - Check **Claps** beside **First step** to hear StepMania’s clap on taps, lifts and the start of holds or rolls. A jump gets one clap. The checkbox starts off and keeps your choice across songs until you reload the page. It also works when the song audio is missing.
 - Change **Speed** from 0.5× to 1.25× to study the same footwork at different speeds. Changing the chart keeps your place in the song.
 - Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right. A small shadow under each raised shoe fades away as the foot lands.
@@ -173,7 +174,9 @@ The build uses a temporary source copy and writes the browser assets and file ma
 
 ### Footnotes integration
 
-See the [chart and dance preview](docs/screenshots/charts.png), [Pump to DDR preview](docs/screenshots/autogen.png) and [move preferences](docs/screenshots/moves.png). The browser runs one worker per footing plan. It uses the same timing conversions as the note field. A new plan replaces the previous worker without restarting audio. If the browser declines the bitmap renderer, a 2D canvas displays the same frames.
+See the [Pump to DDR preview](docs/screenshots/autogen.png) and [move preferences](docs/screenshots/moves.png). The browser runs one worker per footing plan. It uses the same timing conversions as the note field. A new plan replaces the previous worker without restarting audio. If the browser declines the bitmap renderer, a 2D canvas displays the same frames.
+
+The [Dance preview](docs/screenshots/charts.png) uses the installed StepMania skin. The [Pump preview](docs/screenshots/fiesta.png) shows SMEditor’s Fiesta skin. The manager reads only the expected PNG sheets for the default skins. It draws animations from the chart clock without executing game Lua. If you rebuild SMEditor, run the browser check to verify the asset names in `web/noteskin.js`.
 
 The Pump preview adapts the lane assignment and reach checks in [StepMania’s NoteDataUtil.cpp](https://github.com/chihduo/stepmania/blob/599108fe90bc83d7490349ef02399f793c54b3e9/src/NoteDataUtil.cpp). The server sends two column maps with each Pump chart. The browser can switch layouts without fetching the chart again.
 

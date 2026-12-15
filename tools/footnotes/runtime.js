@@ -80,7 +80,15 @@ export function geometry() {
     }
     const indices = mesh.geometry.index
     const triangles = indices ? Uint32Array.from(indices.array) : Uint32Array.from({length: position.count}, (_, i) => i)
-    return [vertices.buffer, triangles.buffer]
+    // Match the pad's flat arrows and Pump center discs to the tiles below
+    // them. The stage can replace just these labels while keeping the tiles,
+    // foot highlights and original geometry for the Simple view.
+    let column = -1
+    if (mesh.parent === dancer.pad && ["ShapeGeometry", "CircleGeometry"].includes(mesh.geometry.type)) {
+      column = dancer.tiles.findIndex(tile =>
+        tile.position.x === mesh.position.x && tile.position.z === mesh.position.z)
+    }
+    return [vertices.buffer, triangles.buffer, column]
   })
 }
 

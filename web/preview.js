@@ -205,6 +205,42 @@ function createChartPreview() {
   const choice = $("chartChoice"), panel = $("chartPanel"), bar = panel.querySelector(".chartBar");
   const music = $("chartAudio"), seek = $("chartSeek"), rate = $("chartRate");
   const canvas = $("dancer");
+  const skinChoice = $("chartSkin");
+  let preferredSkin = skinChoice.value;
+  const unavailable = new Set();
+
+  async function changeSkin(p) {
+    const field = p.field;
+    const game = p.chart.layout.split("-")[0];
+    skinChoice.disabled = true;
+    let source = preferredSkin, skin = null;
+    while (source !== "simple") {
+      skin = await loadNoteskin(game, source);
+      if (current !== p || field !== p.field) return;
+      if (skin) break;
+      unavailable.add(game + "/" + source);
+      source = source === "stepmania" ? "smeditor" : "simple";
+    }
+    for (const option of skinChoice.options) {
+      option.disabled = unavailable.has(game + "/" + option.value);
+    }
+    skinChoice.value = source;
+    skinChoice.title = source === "smeditor" ? (game === "dance" ? "SMEditor · SM4" : "SMEditor · Fiesta")
+                      : source === "stepmania" ? "StepMania default" : "Simple arrows";
+    skinChoice.disabled = false;
+    field.skin = skin;
+    // The Simple choice is synchronous and may precede the first seek.
+    if (p.offset !== undefined) {
+      field.draw(position(p));
+      sample(p);
+    }
+  }
+
+  skinChoice.onchange = () => {
+    if (!current?.field || skinChoice.disabled) return;
+    preferredSkin = skinChoice.value;
+    changeSkin(current);
+  };
   const clapToggle = $("chartClaps"), claps = createClapAssist(clapToggle);
   clapToggle.onchange = () => {
     claps.reset(current?.field ? position(current) : 0);
@@ -292,7 +328,7 @@ function createChartPreview() {
     canvas.width = canvas.width;
     $("chartInfo").textContent = $("coaching").textContent = "";
     $("chartStage").hidden = layouts.hidden = bar.hidden = $("footingNotice").hidden = true;
-    style.disabled = $("movePrefs").disabled = true;
+    skinChoice.disabled = style.disabled = $("movePrefs").disabled = true;
   }
 
   async function loadChoices() {
@@ -343,6 +379,7 @@ function createChartPreview() {
         (removed ? " · " + pretty(removed) + (removed === 1 ? " note omitted" : " notes omitted") : "");
     }
     p.field.resize();
+    changeSkin(p);
   }
 
   for (const button of layoutButtons) button.onclick = () => {
@@ -432,6 +469,7 @@ function createChartPreview() {
     p.worker?.terminate();
     p.worker = null;
     p.ready = p.pending = false;
+    p.sentSkin = null;
     p.dirty = true;
     p.conflict = null;
     canvas.width = canvas.width;
@@ -491,7 +529,11 @@ function createChartPreview() {
     p.dirty = false;
     p.pending = true;
     const scale = Math.min(1.65, 1080/canvas.clientWidth, 900/canvas.clientHeight);
-    p.worker.postMessage({second:position(p), view:{...p.view,
+    // Send panel pixels once per skin change, never on every animation frame.
+    const skin = p.field.skin || null;
+    const panels = p.sentSkin === skin ? undefined : skin?.panels || null;
+    p.sentSkin = skin;
+    p.worker.postMessage({second:position(p), panels, view:{...p.view,
       width:Math.max(2, Math.round(canvas.clientWidth*scale)),
       height:Math.max(2, Math.round(canvas.clientHeight*scale))}});
   }

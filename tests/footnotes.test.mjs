@@ -31,6 +31,24 @@ test("all four styles plan Dance and Pump singles and doubles", () => {
   }
 })
 
+test("every panel has one replaceable label in chart order", () => {
+  for (const [layout, count] of [["dance-single", 4], ["dance-double", 8], ["pump-single", 5], ["pump-double", 10]]) {
+    assert.ok(Footnotes.prepare(song([[0], [1], [2], [3]], layout), seconds, beat).ready)
+    const labels = Footnotes.geometry().map(mesh => mesh[2]).filter(column => column >= 0)
+    assert.deepEqual(labels, Array.from({length:count}, (_, i) => i))
+  }
+})
+
+test("pad labels preserve transparent pixels and stay beneath closer geometry", () => {
+  const image = {width:3, height:3, data:new Uint8ClampedArray(36).fill(255)}
+  const stage = {image, depth:new Float32Array(9)}
+  stage.depth[5] = 2
+  const stamp = {width:3, height:3, data:new Uint8ClampedArray(36)}
+  stamp.data[4*4+3] = stamp.data[4*5+3] = 255
+  Stage.prototype.panel.call(stage, stamp, 1, 1, 1, 3/.226, 1, 0, 0, 1)
+  assert.deepEqual([...image.data.slice(12, 24)], [255,255,255,255, 0,0,0,255, 255,255,255,255])
+})
+
 test("each exclusion reports the first blocked beat, including before the first valid step", () => {
   const swing = song([[0, 2], [3], [0], [3]])
   Object.assign(swing.notes[1], { type: "Hold", hold: 4 })

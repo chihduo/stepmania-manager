@@ -31,7 +31,7 @@ class Field {
     this.notes = chart.notes.map(note => {
       const end = note.hold ? timing.seconds(note.beat + note.hold) : note.second;
       through = Math.max(through, end);
-      return {...note, end, through, color:color(note, this.angles)};
+      return {...note, end, through, row:noteRow(note.beat), color:color(note, this.angles)};
     });
   }
 
@@ -58,7 +58,9 @@ class Field {
       c.fillStyle = i % 2 ? "#ffffff08" : "#ffffff03";
       c.fillRect(x(i)-lane/2, 0, lane, h);
     }
-    const first = Math.max(0, Math.ceil(timing.beat(second)));
+    const beat = timing.beat(second);
+    const skin = this.skin && new SkinFrame(c, this.skin, size, beat, second);
+    const first = Math.max(0, Math.ceil(beat));
     const last = Math.min(first+128, Math.ceil(timing.beat(horizon)));
     for (let b = first; b <= last; b++) {
       const line = y(timing.seconds(b));
@@ -101,6 +103,10 @@ class Field {
       const note = notes[i];
       if (!note.hold || note.end < second) continue;
       const top = y(Math.max(second, note.second));
+      if (skin) {
+        skin.hold(note, x(note.col), top, y(note.end), h);
+        continue;
+      }
       c.lineCap = "round";
       c.beginPath();
       c.moveTo(x(note.col), top);
@@ -112,15 +118,24 @@ class Field {
       c.strokeStyle = "#12243d85";
       c.stroke();
     }
-    for (let col = 0; col < count; col++) mark(col, receptor, "#2a4059", "#bdd0e2");
+    if (skin?.images.outline) {
+      for (let col = 2; col < count; col += 5) {
+        c.drawImage(skin.images.outline, x(col)-lane*2.5, receptor-size/2, lane*5, size);
+      }
+    }
+    for (let col = 0; col < count; col++) {
+      if (skin) skin.mark(col, x(col), receptor);
+      else mark(col, receptor, "#2a4059", "#bdd0e2");
+    }
     for (let i = stop-1; i >= lo; i--) {
       const n = notes[i];
       if (n.end < second-.14) continue;
       const hit = n.second <= second;
       if (hit && n.type === "Mine") continue;
       c.globalAlpha = Math.min(1, 1 + (n.end-second)/.14);
-      mark(n.col, hit ? receptor : y(n.second), hit ? "#eafff7" : n.color,
-           hit ? "#63f0c2" : "#ffffffb0", n.type);
+      const top = hit ? receptor : y(n.second);
+      if (skin) skin.mark(n.col, x(n.col), top, n);
+      else mark(n.col, top, hit ? "#eafff7" : n.color, hit ? "#63f0c2" : "#ffffffb0", n.type);
       c.globalAlpha = 1;
     }
   }
