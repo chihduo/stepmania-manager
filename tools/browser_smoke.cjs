@@ -136,9 +136,13 @@ async function testVideoSearch() {
     const original = window.fetch;
     window.checks = [];
     window.pages = [];
+    window.downloads = [];
     window.fetch = async (action, options) => {
       // Exercise a downloaded result offline with the current fixture movie.
-      if (action === "youtube") return Response.json(edit.source);
+      if (action === "youtube") {
+        downloads.push(JSON.parse(options.body).url);
+        return Response.json(edit.source);
+      }
       if (action === "search") {
         const {query, offset} = JSON.parse(options.body);
         pages.push([query, offset]);
@@ -168,21 +172,42 @@ async function testVideoSearch() {
   await waitFor("!edit.busy && $('matches').childElementCount===6");
   assert.ok(await evaluate("firstResult===$('matches').firstChild && checks.length===3 && $('loadMore').hidden"));
   assert.ok(await evaluate("$('matchCount').textContent.includes('6 videos') && $('matchCount').textContent.includes('End of results')"));
+  // The separate link works even on a newly appended result awaiting quality data.
+  const watch = "https://www.youtube.com/watch?v=1234567890";
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#matches a'), a=>a.href)"),
+    [1,2,3,4,5,6].map(i => watch + i));
+  assert.ok(await evaluate(`[...document.querySelectorAll('#matches a')].every(a =>
+    a.innerText==='Open...' && a.target==='_blank' && a.relList.contains('noopener') &&
+    a.relList.contains('noreferrer') && !a.closest('button'))`));
+  await clickSelector("#matches > :last-child a");
+  let tab;
+  for (let i=0; i<50 && !tab; i++) {
+    const {targetInfos} = await send("Target.getTargets");
+    tab = targetInfos.find(t => t.type==="page" && t.url===watch+"6");
+    if (!tab) await sleep(50);
+  }
+  assert.ok(tab, "Open... should open the original video in a new tab");
+  await send("Target.closeTarget", {targetId:tab.targetId});
+  assert.equal(await evaluate("location.href"), url);
+  assert.deepEqual(await evaluate("downloads"), []);
+  assert.deepEqual(await evaluate(state), before);
   await evaluate("checks[1]({height:720}); checks[0]({width:1920,height:1080,fps:59.94,max_height:2160}); checks[2]({})");
   await waitFor("checks.length===6");
   await evaluate("checks[3]({height:480,fps:30}); checks[4]({height:720}); checks[5]({height:1080})");
   await waitFor("!$('matches').textContent.includes('Checking quality')");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.quality'), n=>n.innerText.split('\\n').join(' '))"),
     ["1080p 59.94 fps Up to 2160p on YouTube", "720p", "Quality unavailable", "480p 30 fps", "720p", "1080p"]);
-  assert.ok(await evaluate("$('matches').firstChild.title.includes('1920 × 1080') && !edit.busy"));
+  assert.ok(await evaluate("$('matches').querySelector('button').title.includes('1920 × 1080') && !edit.busy"));
   await evaluate("$('terms').value='Refined'; $('terms').dispatchEvent(new Event('input'))");
   assert.ok(await evaluate("$('matchFooter').hidden"));
   await evaluate("$('searchForm').requestSubmit()");
   await waitFor("!edit.busy && checks.length===7 && $('matches').childElementCount===1");
   assert.deepEqual(await evaluate("pages"), [["Demo",0], ["Demo",10], ["Demo",10], ["Refined",0]]);
   assert.deepEqual(await evaluate(state), before);
-  await evaluate("checks[6]({height:720}); $('matches').firstChild.click()");
+  assert.equal(await evaluate("$('matches').querySelector('a').href"), watch + "5");
+  await evaluate("checks[6]({height:720}); $('matches').querySelector('button').click()");
   await waitFor("!edit.busy && edit.label.startsWith('Candidate 5') && video.readyState>=2");
+  assert.deepEqual(await evaluate("downloads"), [watch + "5"]);
   await evaluate("restoreFetch()");
 }
 
