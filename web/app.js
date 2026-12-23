@@ -275,6 +275,18 @@ function sourceButton(image, title, desc, load) {
   button.onclick = () => load(button);
   return button;
 }
+const movieDate = new Intl.DateTimeFormat(undefined, {dateStyle:"medium", timeStyle:"medium"});
+function showModified(button, milliseconds) {
+  const label = node("small", "Modification time unavailable", "modified");
+  if (Number.isFinite(milliseconds)) {
+    const date = new Date(milliseconds);
+    const stamp = node("time", movieDate.format(date));
+    stamp.dateTime = date.toISOString();
+    label.replaceChildren("Modified ", stamp);
+  }
+  button.querySelector("small").after(label);
+  button.title += "\n" + label.textContent;
+}
 function openEditor(song, charts = false) {
   edit = {song, detail:{}, source:null, cut:null, busy:false, playing:null,
     allowedMoves:new Set()};
@@ -294,7 +306,6 @@ function startVideoEditor(session) {
   $("terms").value = [song.artist, song.title, song.subtitle, "MV"].filter(Boolean).join(" ");
   $("matches").replaceChildren();
   $("matchFooter").hidden = true;
-  $("current").replaceChildren();
   $("undo").hidden = $("review").hidden = true;
   $("trim").disabled = $("play").disabled = true;
   $("sourceLabel").textContent = $("length").textContent = "";
@@ -304,13 +315,15 @@ function startVideoEditor(session) {
   syncToggle.checked = true;
   updateSongBar();
   $("upload").value = "";
-  const choices = song.movies.map((file, index) => ({file, index}));
-  choices.sort((a,b) => Number(b.file === song.video) - Number(a.file === song.video));
-  for (const {file,index} of choices) {
-    $("current").append(sourceButton(thumb(song,index), file,
-      file === song.video ? "Active movie · Preview or recut" : "Other movie in folder",
-      button => loadSource("local", {index}, file, button)));
-  }
+  const choices = song.movies.map((file, index) => {
+    const active = file === song.video;
+    const button = sourceButton(thumb(song,index), file,
+      active ? "Active movie · Preview or recut" : "Other movie in folder",
+      selected => loadSource("local", {index}, file, selected));
+    return {file, active, button};
+  });
+  choices.sort((a,b) => Number(b.active) - Number(a.active));
+  $("current").replaceChildren(...choices.map(c => c.button));
   const info = [song.note, song.block, song.history && "Script log · " + song.history].filter(Boolean);
   $("summary").textContent = info.join("\n");
   document.querySelector(".sources").scrollTop = 0;
@@ -318,6 +331,7 @@ function startVideoEditor(session) {
     const detail = await request("detail", {song:song.id});
     if (edit !== session) return;
     session.detail = detail;
+    for (const {file, button} of choices) showModified(button, detail.movie_mtime_ms?.[file]);
     if (detail.audio) audio.src = "media/" + detail.audio;
     if (detail.music_error) warn(detail.music_error);
     if (detail.duration) info.unshift("Song " + time(detail.duration) + " · " + song.music);
@@ -328,7 +342,7 @@ function startVideoEditor(session) {
   }).then(() => {
     if (song.file && edit === session && !session.busy)
       loadSource("local", {index:song.movieIndex}, song.file,
-        $("current").querySelectorAll("button")[choices.findIndex(c => c.file === song.file)]);
+        choices.find(c => c.file === song.file)?.button);
   });
 }
 // A manual sync choice lasts for this editor session, across all sources.

@@ -531,6 +531,16 @@ async function testPreviewFallback() {
   assert.ok(await evaluate("!$('videoPanel').hidden && $('chartPanel').hidden"));
 }
 
+async function checkMovieDates(count) {
+  const visible = await evaluate(`[...$("current").children].filter(button => {
+    const file = button.querySelector("b").textContent;
+    const stamp = button.querySelector("time");
+    return stamp?.getClientRects().length && stamp.innerText &&
+      Date.parse(stamp.dateTime) === edit.detail.movie_mtime_ms[file];
+  }).length`);
+  assert.equal(visible, count);
+}
+
 async function testLibrarySearch() {
   await evaluate('window.searchLibrary = (scope, query) => {' +
     'const input = document.getElementById("query"), field = document.getElementById("scope");' +
@@ -642,6 +652,7 @@ async function test() {
   assert.ok(await evaluate("!edit.source && songSeek.max > 5.9"));
   await checkSyncOption(true);
   await clickButton("music");
+  await checkMovieDates(3);
   await seekSong(2.3);
   assert.ok(await evaluate("audio.paused && Math.abs(audio.currentTime-2.3)<0.05 && $('songClock').textContent.startsWith('0:02.3')"));
   await evaluate("$('playSong').click()");
@@ -717,6 +728,7 @@ async function test() {
   await waitFor("!edit && rows[0].kind==='Managed'");
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && !$('undo').hidden");
+  await checkMovieDates(4);
   await evaluate("$('undo').click()");
   await waitFor("!edit && rows[0].kind==='Pack video'");
   await testPreviewFallback();

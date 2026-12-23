@@ -91,6 +91,7 @@ dialog::backdrop{background:#132035ab}
 .source>span{min-width:0;flex:1}
 .source img{width:87px;aspect-ratio:16/9;object-fit:cover;border-radius:5px;background:#e3eaf2}
 .source small{font-weight:450;font-size:12px}
+.source .modified{white-space:normal;font-variant-numeric:tabular-nums}
 .quality{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;min-height:20px;margin:2px 0;color:var(--soft);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
 .quality strong{padding:1px 6px;border-radius:5px;background:var(--pale);color:var(--green)}
 .quality span:first-of-type{color:var(--ink)}

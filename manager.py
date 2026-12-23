@@ -150,7 +150,14 @@ class Manager:
             return steps.preview(folder, song, data["key"], self.media)
         if action == "detail":
             _, record = install.latest(self.catalog, song)
-            result = dict(backup=record, audio=None, duration=None)
+            result = dict(backup=record, audio=None, duration=None, movie_mtime_ms={})
+            for name in song["movies"]:
+                try:
+                    modified = local_file(folder, name).stat().st_mtime_ns // 1_000_000
+                except (OSError, ValueError):
+                    # A movie can disappear between the library scan and opening the editor.
+                    modified = None
+                result["movie_mtime_ms"][name] = modified
             if song["music"]:
                 try:
                     result.update(self.media.music(local_file(folder, song["music"])))

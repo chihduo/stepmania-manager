@@ -1,6 +1,7 @@
 """Run from VideoManager with python3 -m unittest discover -s tests."""
 import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import shutil
@@ -60,6 +61,26 @@ class Library(unittest.TestCase):
         (extra.parent / self.folder.name).mkdir()
         (extra.parent / self.folder.name / "Two.ssc").write_bytes(CHART)
         self.assertIn("Both roots", self.scan()["block"])
+
+    def test_movie_modification_times_refresh_when_opening_song(self):
+        active = self.folder / "main.mp4"
+        other = self.folder / "Alternate 字.avi"
+        self.chart.write_bytes(CHART.replace(b"BGCHANGES:;", b"BGCHANGES:0=main.mp4;"))
+        active.touch()
+        other.touch()
+        os.utime(active, (1700000000, 1700000000))
+        os.utime(other, (1600000000, 1600000000))
+        app = manager.Manager(self.game, self.cache, True)
+        with app.scan_lock:
+            song = next(iter(app.catalog.items.values()))
+        with mock.patch.object(app.media, "music", return_value={"audio": "track"}):
+            detail = app.command("detail", {"song": song["id"]})
+            self.assertEqual(detail["movie_mtime_ms"], {active.name: 1700000000000, other.name: 1600000000000})
+            os.utime(other, (1750000000, 1750000000))
+            active.unlink()
+            reopened = app.command("detail", {"song": song["id"]})
+            self.assertEqual(reopened["movie_mtime_ms"], {active.name: None, other.name: 1750000000000})
+            self.assertEqual(reopened["audio"], "track")
 
     def test_banner_and_other_video(self):
         self.chart.write_bytes(b"#BANNER:Banner.avi;\n" + CHART)
