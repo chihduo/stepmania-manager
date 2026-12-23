@@ -159,11 +159,25 @@ From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-M
 
 Use `python3 tools/browser_smoke.py --source` to test the checkout directly. Omit `--source` to build and test the portable ZIP. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, previews real Footnotes poses and silent charts, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
 
+### Version numbering
+
+Use `MAJOR.MINOR.PATCH` in `release.json`. Choose the next number from the latest published release. The examples below all start at `1.0.0`.
+
+| Change | When to use it | Example | Next version |
+| --- | --- | --- | --- |
+| Patch | Bug fixes, performance improvements and small conveniences in an existing task | Add **Open...** to each YouTube result | `1.0.1` |
+| Minor | A new capability that works with existing installations | Add batch video trimming | `1.1.0` |
+| Major | A breaking change or a redesign that requires users to change how they work | Require a new installation because of a launcher protocol change | `2.0.0` |
+
+Use one version for all commits in a release. Choose the highest applicable level, increase that number by one, and reset all numbers to its right to zero. For example, a new feature plus three fixes takes `1.4.7` to `1.5.0`. Documentation and test changes alone need no version increase.
+
+The separate `launcher` field tracks protocol compatibility. Change it only when the existing launcher can no longer run the new manager.
+
 ### Publishing an update
 
 The updater uses [GitHub's latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) for `chihduo/stepmania-manager`. The [asset digest](https://docs.github.com/en/rest/releases/assets) must match the download. The public repository is the trusted publisher. The client requires no GitHub credentials.
 
-Set a higher `major.minor.patch` version in `release.json`. Keep `launcher` at 1 for compatible releases. Push the reviewed changes and manually run **Actions → Publish manager release → Run workflow** on the release branch. The workflow tests, builds, and publishes the `StepMania-Video-Manager.zip` asset under the corresponding `vX.Y.Z` tag. Ordinary pushes do not trigger a build. For a manual release, attach the same output of `tools/bundle.py` to a stable GitHub Release and mark it latest.
+Set the release version using the rule above. Push the reviewed changes and manually run **Actions → Publish manager release → Run workflow** on the release branch. The workflow tests, builds, and publishes the `StepMania-Video-Manager.zip` asset under the corresponding `vX.Y.Z` tag. Ordinary pushes do not trigger a build. For a manual release, attach the same output of `tools/bundle.py` to a stable GitHub Release and mark it latest.
 
 The bootstrap and its protocol remain in the original folder. A breaking launcher change needs a fresh full installation and a new protocol number. Stop the launcher and rename `current.json` to `current.json.bak` if you need to return to the bundled version manually. Keep `versions/` for recovery.
 
