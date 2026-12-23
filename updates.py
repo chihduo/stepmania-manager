@@ -1,7 +1,7 @@
 """Manual GitHub release checks and verified, side-by-side installations."""
 import hashlib
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import re
 import shutil
 import stat
@@ -11,6 +11,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+
+# WSL runs on Linux, but package entries must be safe on the Windows drive.
+try:
+    from ntpath import isreserved
+except ImportError:  # Python 3.10–3.12
+    from pathlib import PureWindowsPath
+
+    def isreserved(name):
+        return PureWindowsPath(name).is_reserved()
 
 REPO = "chihduo/stepmania-manager"
 ASSET = "StepMania-Video-Manager.zip"
@@ -35,7 +44,10 @@ def number(version):
 
 
 def version_at(folder):
-    info = json.loads((folder / "release.json").read_text(encoding="utf-8"))
+    try:
+        info = json.loads((folder / "release.json").read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError("The manager's release.json is not valid JSON.") from exc
     if not isinstance(info, dict) or info.get("launcher") != PROTOCOL:
         raise ValueError("This release requires a different launcher. Install the full manager package.")
     number(info.get("version"))
@@ -62,7 +74,7 @@ def validate(folder, expected):
 def check_path(name):
     for part in name.split("/"):
         if (not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_. -]*", part) or
-                part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()):
+                part.endswith((" ", ".")) or isreserved(part)):
             raise ValueError("Unsafe path in the manager package.")
 
 
@@ -86,7 +98,10 @@ def latest(current):
         raw = response.read(1024**2 + 1)
     if len(raw) > 1024**2:
         raise ValueError("GitHub release information is too large.")
-    release = json.loads(raw)
+    try:
+        release = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError("GitHub did not return valid release JSON. Check your connection and retry.") from exc
     if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
         raise ValueError("The release is not a published stable version.")
     tag = release.get("tag_name")
@@ -95,7 +110,10 @@ def latest(current):
     version = tag[1:]
     if number(version) <= number(current):
         return None
-    assets = [a for a in release["assets"] if a.get("name") == ASSET and a.get("state") == "uploaded"]
+    assets = release.get("assets")
+    if not isinstance(assets, list) or not all(isinstance(a, dict) for a in assets):
+        raise ValueError("GitHub returned an invalid list of release assets. Try again later.")
+    assets = [a for a in assets if a.get("name") == ASSET and a.get("state") == "uploaded"]
     if len(assets) != 1:
         raise ValueError("The release has no unique manager download. Try again later.")
     size, digest = assets[0].get("size"), assets[0].get("digest")
@@ -204,7 +222,7 @@ class Updates:
             raise ValueError(f"GitHub returned HTTP {exc.code}. Try again later.") from exc
         except urllib.error.URLError as exc:
             raise ValueError("Cannot reach GitHub. Check your connection and try again.") from exc
-        except (KeyError, TypeError, AttributeError, zipfile.BadZipFile, json.JSONDecodeError) as exc:
-            raise ValueError("Invalid GitHub release or manager package. Update skipped.") from exc
+        except zipfile.BadZipFile as exc:
+            raise ValueError("Cannot read the downloaded manager ZIP. Update skipped.") from exc
         finally:
             self.check_lock.release()

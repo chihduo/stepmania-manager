@@ -80,6 +80,30 @@ class ManualUpdates(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 self.app.check()
 
+    def test_windows_device_names_are_rejected_on_every_python(self):
+        updates.check_path("web/icon/console.png")
+        for name in ("NUL", "con.txt", "web/Aux .txt", "web/Lpt9.png", "COM1.js"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Unsafe path"):
+                updates.check_path(name)
+
+    def test_distinguish_release_response_from_bad_download(self):
+        invalid_manifest = fixture(extra={"release.json": "{"})
+        for bodies, error in (
+                ((b"<html>not JSON</html>",), "GitHub.*JSON"),
+                ((metadata(b"x", assets=None),), "GitHub.*assets"),
+                ((metadata(b"x", assets=[None]),), "GitHub.*assets"),
+                ((metadata(b"x"), b"x"), "ZIP"),
+                ((metadata(invalid_manifest), invalid_manifest), "release.json")):
+            with self.subTest(error=error):
+                self.responses(*bodies)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.app.check()
+                self.assertIsNone(self.app.pending)
+                self.assertFalse(self.version.exists())
+        data = fixture()
+        self.responses(metadata(data), data)
+        self.assertEqual(self.app.check(), {"ready": "1.2.0"})
+
     def test_corrupt_and_oversized_downloads(self):
         data = fixture()
         for value in (data[:-1], data + b"x", data[:-1] + b"x"):
