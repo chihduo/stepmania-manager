@@ -4,7 +4,7 @@ Browse `Songs/` and `Songs 2/` together, edit steps and timing in SMEditor, watc
 
 ## Start on Windows with Ubuntu / WSL2
 
-1. Extract the ZIP into your game folder. Check that `VideoManager/` is beside `Songs/`, with `manager.py` directly inside `VideoManager/`.
+1. [Download StepMania Video Manager](https://github.com/chihduo/stepmania-manager/releases/latest/download/StepMania-Video-Manager.zip) and extract the ZIP into your game folder. Check that `VideoManager/` is beside `Songs/`, with `manager.py` directly inside `VideoManager/`.
 2. Use the same Ubuntu environment as your download script. Python 3.10 or later, FFmpeg with libx264, and FFprobe are required. For YouTube, use a recent yt-dlp and Node.js. No pip packages or web framework are required.
 3. Double-click **VideoManager/Start-Video-Manager.cmd**. It uses your default WSL distribution. Keep the console open. If the browser does not start automatically, copy the complete local link from the console into Edge or Chrome.
 4. Close the browser tab and press **Ctrl+C** in the console to stop the server.
