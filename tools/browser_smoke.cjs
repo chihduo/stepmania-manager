@@ -559,11 +559,57 @@ async function testLibrarySearch() {
   assert.deepEqual(await evaluate("[$('scope').value, $('query').value, rows.length]"), ["all", "", 4855]);
 }
 
+async function testUpdates() {
+  async function loaded(version, rollback = false) {
+    // During a same-tab navigation the old execution context may disappear.
+    for (let tries=0; tries<150; tries++) {
+      try {
+        if (await evaluate("typeof managerVersion!=='undefined' && managerVersion===" + JSON.stringify(version) +
+            " && window.testBuild===managerVersion && !scanning && rows.length===1 && !$('checkUpdate').disabled" +
+            (rollback ? " && $('updateText').textContent.includes('Restored')" : ""))) {
+          assert.equal(await evaluate("location.href"), url);
+          return;
+        }
+      } catch (error) {
+        if (!/context|navigat/i.test(error.message)) throw error;
+      }
+      await sleep(100);
+    }
+    throw Error("Could not load " + version + " " + await evaluate("document.body.innerText.slice(0,300)"));
+  }
+  async function check(version) {
+    await clickButton("checkUpdate");
+    await waitFor("!$('refreshUpdate').hidden && $('updateText').innerText.includes('" + version + "')");
+    assert.ok(await evaluate("$('releaseNotes').href.endsWith('/releases/tag/v" + version + "')"));
+  }
+  await loaded("1.0.0");
+  assert.ok(await evaluate("$('updateBar').hidden"));
+  for (const width of [375, 768, 1200]) {
+    await send("Emulation.setDeviceMetricsOverride", {width, height:750, deviceScaleFactor:1, mobile:false});
+    assert.ok(await evaluate("$('checkUpdate').getBoundingClientRect().width>70 && document.body.scrollWidth<=innerWidth"));
+  }
+  await check("1.1.0");
+  await evaluate("navigator.locks.request('stepmania-editor',{mode:'shared'},()=>new Promise(r=>window.releaseEditor=r))");
+  await waitFor("!!window.releaseEditor");
+  await clickButton("refreshUpdate");
+  await waitFor("$('updateText').textContent.includes('other tab')");
+  await evaluate("releaseEditor()");
+  await clickButton("refreshUpdate");
+  await loaded("1.1.0");
+  await check("1.2.0");
+  await send("Page.reload", {ignoreCache:false});
+  await loaded("1.2.0");
+  await check("1.3.0");
+  await clickButton("refreshUpdate");
+  await loaded("1.2.0", true);
+}
+
 async function test() {
   const {targetId} = await send("Target.createTarget", {url:"about:blank"});
   sessionId = (await send("Target.attachToTarget", {targetId, flatten:true})).sessionId;
   await send("Page.enable");
   await send("Page.navigate", {url});
+  if (mode === "updates") return testUpdates();
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
   await testSyncCheck();

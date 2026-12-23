@@ -26,6 +26,14 @@ header{background:var(--navy);color:white;padding:14px 25px;gap:22px;justify-con
 .size input[type=checkbox]{margin:0;width:15px;height:15px}
 header button{color:#d8f9f0;background:transparent;border-color:#566779}
 header button:hover{background:#29384e}
+.headerActions,#updateBar{display:flex;align-items:center;gap:10px}
+.headerActions{flex:none;white-space:nowrap}
+#updateBar{flex-wrap:wrap;padding:10px 24px;background:var(--pale);color:#114f44;font-size:14px}
+#updateBar.error{background:#fff0d9;color:var(--warn)}
+#updateText{flex:1 1 260px;overflow-wrap:anywhere}
+#updateBar a{color:inherit;font-weight:600}
+#updateBar button{padding:5px 12px}
+#dismissUpdate{background:none;border:0}
 main{min-height:0;display:grid;grid-template-columns:230px minmax(0,1fr);flex:1}
 aside{background:white;overflow:auto;border-right:1px solid var(--line);padding:0 13px 16px}
 h3{font-size:11px;text-transform:uppercase;letter-spacing:1.3px;color:var(--soft)}
@@ -123,6 +131,13 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #status.busy{color:var(--green);font-weight:650}
 @media(max-width:950px){main{grid-template-columns:179px minmax(0,1fr)}.brand span{display:none}.sources,.edit{padding:14px}.controls{gap:7px}.tools{padding:14px}.size input[type=range]{width:60px}#viewport{padding:1px 14px 15px}.row{flex-wrap:wrap}.source img{width:65px}}
 @media(max-width:730px){header{flex-wrap:wrap;padding:10px 14px;gap:8px}.search{width:100%;order:3}.brand span{display:block;font-size:14px}.brand{font-size:15px;gap:6px}main{display:flex;flex-direction:column}aside{display:flex;gap:10px;border-bottom:1px solid var(--line);padding:6px;flex-shrink:0}aside h3{display:none}nav{display:flex;gap:4px}nav button{white-space:nowrap;flex-shrink:0;width:auto;font-size:12px;gap:5px;padding:5px 8px}nav+nav{border-left:1px solid var(--line);padding-left:8px}.library{flex:1}.columns{display:block}.sources{max-height:none}#matches{max-height:225px;overflow:auto}.point{grid-template-columns:38px 1fr 71px 69px;gap:6px}.point button{padding:6px}.dialogHeader{padding:12px}h1,h2{font-size:19px}.controls{font-size:12px}#viewport{scrollbar-gutter:auto}.card .meta{padding:9px}.player{height:26vh}#status{font-size:12px}.brand i{display:none}}
+
+@media(max-width:520px){
+  header .brand span{display:none}
+  .headerActions{gap:6px}
+  .headerActions button{font-size:12px;padding:7px}
+  #updateBar{padding:9px 14px}
+}
 
 /* All song views share the current video cut. */
 .dialogHeader>div:first-child{flex:1;min-width:0}

@@ -1,0 +1,27 @@
+name: Publish manager release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the manager
+        run: |
+          python3 -B -m unittest discover -s tests
+          node --test tests/*.test.mjs
+      - name: Build and verify the installer
+        run: python3 -B tools/bundle.py
+      - name: Publish the version in release.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -B -c 'from pathlib import Path; import updates; print(updates.version_at(Path.cwd()))')
+          gh release create "v$version" dist/StepMania-Video-Manager.zip \
+            --target "$GITHUB_SHA" --title "StepMania Manager $version" --generate-notes --latest

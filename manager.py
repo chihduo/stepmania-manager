@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Local StepMania Video Manager. Requires Python 3.10+, ffmpeg and ffprobe."""
-import argparse
 import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -9,14 +8,14 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
-import subprocess
+import socket
+import sys
 import tempfile
 import threading
 import time
-import webbrowser
+import updates
 
-from catalog import Catalog, ROOTS, digest, local_file
+from catalog import Catalog, ROOTS, local_file
 import chartedit
 import install
 import noteskin
@@ -26,7 +25,7 @@ from media import MAX_FILE, Media, search, video_id, youtube_quality
 WEB = Path(__file__).resolve().parent / "web"
 # Two browser entry points. Keep the editor and its tab controls in one
 # response, and only send the large Footnotes runtime when a chart needs it.
-EDITOR_SCRIPTS = ("app.js", "timing.js", "noteskin.js", "field.js", "preview.js", "chart-editor.js")
+EDITOR_SCRIPTS = ("app.js", "timing.js", "noteskin.js", "field.js", "preview.js", "chart-editor.js", "update.js")
 WORKER_SCRIPTS = ("timing.js", "stage.js", "footnotes/dancer.js", "dance-worker.js")
 DEFAULT_FOOTING = {
     "style": "Minimal effort",
@@ -267,6 +266,40 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
 
+    def post(self, path):
+        server, app = self.server, self.server.app
+        length = int(self.headers.get("Content-Length", "0"))
+        if self.headers.get("X-Video-Manager") != "1":
+            return self.send_error(403)
+        if self.headers.get("X-Manager-Version", server.version) != server.version:
+            return self.respond({"error": "The manager was updated in another tab. Refresh this page."}, 409)
+        if path == "upload":
+            return self.respond(app.upload(self.rfile, length))
+        limit = 40 * 1024**2 if path == "edit-save" else 32 * 1024
+        if not 0 < length <= limit:
+            return self.send_error(413)
+        data = json.loads(self.rfile.read(length))
+        if path in ("check-update", "apply-update"):
+            updater = server.updater
+            if updater is None:
+                raise ValueError("Start the manager with the updater-enabled launcher.")
+            if path == "check-update":
+                return self.respond(updater.check())
+            with server.gate:
+                if app.readonly or not updater.pending or data.get("version") != updater.pending:
+                    raise ValueError("No matching update is ready. Check for updates again.")
+                if server.jobs != 1 or app.scan_lock.locked():
+                    raise ValueError("Wait for the current task or library scan to finish, then refresh again.")
+                updater.switch_to = updater.pending
+            # Stop accepting requests before telling the browser to reload.
+            # Its next connection queues on the launcher's listening socket.
+            try:
+                server.shutdown()
+                return self.respond({"switching": updater.switch_to})
+            finally:
+                server.answered.set()
+        return self.respond(app.command(path, data))
+
     def dispatch(self):
         app = self.server.app
         if (self.headers.get("Host") != self.server.address
@@ -275,15 +308,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         path = self.path[len(self.server.prefix):].split("?")[0]
         if self.command == "POST":
-            length = int(self.headers.get("Content-Length", "0"))
-            if self.headers.get("X-Video-Manager") != "1":
-                return self.send_error(403)
-            if path == "upload":
-                return self.respond(app.upload(self.rfile, length))
-            limit = 40 * 1024**2 if path == "edit-save" else 32 * 1024
-            if not 0 < length <= limit:
-                return self.send_error(413)
-            return self.respond(app.command(path, json.loads(self.rfile.read(length))))
+            with self.server.gate:
+                if self.server.updater and self.server.updater.switch_to:
+                    return self.respond({"error": "Switching versions. Refresh this page."}, 409)
+                self.server.jobs += 1
+            try:
+                return self.post(path)
+            finally:
+                with self.server.gate:
+                    self.server.jobs -= 1
         skin = re.fullmatch(r"noteskin/(dance|pump)(?:/([a-zA-Z0-9]+))?", path)
         if skin:
             if not skin[2]:
@@ -315,7 +348,10 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("", "app.css"):
             return self.send_file(WEB / (path or "index.html"))
         if path == "library":
-            return self.respond(app.list_songs())
+            result = app.list_songs()
+            result["release"] = {"current": self.server.version, "notice": self.server.notice,
+                                 "ready": self.server.updater.pending if self.server.updater else None}
+            return self.respond(result)
         thumb = re.fullmatch(r"thumb/([0-9a-f]{24})/(cover|\d+)", path)
         if thumb:
             return self.send_file(app.thumbnail(*thumb.groups()))
@@ -340,47 +376,51 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
-def serve(app, port=0):
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def serve(app, port=0, *, listener=None, prefix=None, updater=None, notice=""):
+    if listener is None:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    else:
+        server = ThreadingHTTPServer(listener.getsockname(), Handler, bind_and_activate=False)
+        server.socket.close()
+        server.socket = listener
+        server.server_port = listener.getsockname()[1]
     server.app = app
+    server.version = updates.version_at(Path(__file__).resolve().parent)
+    server.updater, server.notice = updater, notice
+    server.gate, server.jobs = threading.Lock(), 0
+    server.answered = threading.Event()
     server.address = "127.0.0.1:" + str(server.server_port)
     server.origin = "http://" + server.address
-    server.prefix = "/" + secrets.token_urlsafe(24) + "/"
+    server.prefix = prefix or "/" + secrets.token_urlsafe(24) + "/"
     return server
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game", type=Path, default=Path.cwd(), help="Folder with Songs and/or Songs 2")
-    parser.add_argument("--cache", type=Path, help="Local scratch directory")
-    parser.add_argument("--read-only", action="store_true", help="Disable installation and undo")
-    parser.add_argument("--no-browser", action="store_true")
-    parser.add_argument("--port", type=int, default=0)
-    args = parser.parse_args()
-    for tool in ("ffmpeg", "ffprobe"):
-        if not shutil.which(tool):
-            parser.error(tool + " is required. Install ffmpeg in WSL first.")
-    game = args.game.expanduser().resolve()
-    cache = args.cache or Path.home() / ".cache" / "stepmania-video" / digest(game)[:16]
-    try:
-        app = Manager(game, cache, args.read_only)
-        server = serve(app, args.port)
-    except (OSError, ValueError) as exc:
-        parser.error(str(exc))
-    url = server.origin + server.prefix
-    print(f"Game folder  {game}\nCache  {cache}\nOpen  {url}\nPress Ctrl+C to stop.", flush=True)
-    if not args.no_browser:
-        if shutil.which("cmd.exe"):
-            subprocess.Popen(["cmd.exe", "/d", "/c", "start", "", url])
-        else:
-            webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+def worker():
+    """One server process per release, controlled by launcher.py over private pipes."""
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    config = json.loads(sys.stdin.readline())
+    listener = socket.socket(fileno=config["fd"])
+    app = Manager(Path(config["game"]), Path(config["cache"]), config["readonly"])
+    updater = updates.Updates(Path(config["root"]), config["version"], app.readonly)
+    with serve(app, listener=listener, prefix=config["prefix"], updater=updater,
+               notice=config["notice"]) as server:
+        if server.version != config["version"]:
+            raise ValueError("The server launched from the wrong manager folder.")
+        print("ready", flush=True)
+        if sys.stdin.readline() != "serve\n":
+            return
+        # Stop the worker if the launcher disappears with its console.
+        def watch_launcher():
+            if not os.read(sys.stdin.fileno(), 1):
+                server.shutdown()
+        threading.Thread(target=watch_launcher, daemon=True).start()
+        server.serve_forever(poll_interval=0.1)
+        if updater.switch_to:
+            server.answered.wait(timeout=5)
+            print(updater.switch_to, flush=True)
 
 
 if __name__ == "__main__":
+    from launcher import main
     main()

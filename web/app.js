@@ -12,10 +12,11 @@ function time(value) {
   const ticks = Math.round(value * 10);
   return Math.floor(ticks / 600) + ":" + ((ticks % 600) / 10).toFixed(1).padStart(4, "0");
 }
+let managerVersion = "";
 async function request(action, data) {
   const options = data === undefined ? {} : {
     method: "POST",
-    headers: {"X-Video-Manager": "1"},
+    headers: {"X-Video-Manager": "1", "X-Manager-Version": managerVersion},
     body: data instanceof File ? data : JSON.stringify(data)
   };
   const response = await fetch(action, options);
@@ -189,12 +190,17 @@ async function scan(rescan) {
     while (true) {
       const result = await request("library");
       if (!result.scanning) {
+        if (managerVersion && result.release?.current !== managerVersion)
+          throw Error("The manager changed in another tab. Refresh this page.");
+        const initial = !managerVersion;
+        managerVersion = result.release?.current || "";
         songs = result.songs;
         readonly = result.readonly;
         footing ??= result.footing;
         $("warnings").hidden = !result.errors.length;
         $("warnings").textContent = result.errors.slice(0, 3).join("\n");
         filter();
+        if (initial && managerVersion) queueMicrotask(() => updatePanel?.initialize(result.release));
         return;
       }
       $("total").textContent = "Scanning folders… " + pretty(result.count);
@@ -275,6 +281,7 @@ function openEditor(song, charts = false) {
   $("songName").textContent = [song.title, song.artist].filter(Boolean).join("  ·  ");
   $("where").textContent = song.path + " / " + song.chart;
   dialog.showModal();
+  updatePanel?.editing();
   switchView(charts);
   if (charts) $(charts === "edit" ? "editTab" : "chartTab").focus({preventScroll:true});
 }
@@ -757,4 +764,5 @@ function writeSong(action) {
 }
 $("install").onclick = () => writeSong("install");
 $("undo").onclick = () => writeSong("undo");
+const updatePanel = typeof createUpdatePanel === "function" ? createUpdatePanel() : null;
 scan(false);

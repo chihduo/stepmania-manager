@@ -20,7 +20,13 @@ For a first look with chart saves, video installation and undo disabled, run `py
 
 ## Update the Windows manager
 
-Stop the old server with **Ctrl+C** in its console and close the old browser tab. Extract the whole ZIP into the game folder and replace the files in the existing `VideoManager/` folder. Launch **Start-Video-Manager.cmd** again and use the newly opened page. The Python server and browser files need to come from the same release. Your songs and profiles stay in place.
+**First installation of the updater.** If your manager has no **Check update…** button, stop its server with **Ctrl+C**, close the old tab and extract the full updater-enabled package into the game folder once. Replace the files in `VideoManager/` and double-click **Start-Video-Manager.cmd**.
+
+1. Click **Check update…** beside **Rescan**. Hover over the button to see your installed version. The manager contacts GitHub for updates only when you click. It downloads a newer stable release, checks its size and SHA-256 digest against GitHub’s metadata, and verifies the files before offering it. Read-only sessions report availability without downloading.
+2. Select **What's new** to review the release notes. Finish edits, saves, renders and installations in every open tab. Keep the launcher running. Click **Refresh now** or press **F5** in the library to switch the interface and Python server together at the same private address. Refresh any other tabs before using them again.
+3. If the new manager fails to start, the launcher restores the previous working version. If the network is unavailable, keep using the installed version and try again later. Closing the launcher before activating an update keeps the current version. Click **Check update…** again when you are ready.
+
+Updates are stored in `VideoManager/versions/`. The launcher records the active and previous versions in `VideoManager/current.json` and preserves the original installation. Your songs, profiles, backups, and footing preferences stay in place. As with any page reload, save or export unfinished work first.
 
 ## Run from a source checkout
 
@@ -145,11 +151,21 @@ Run the unit tests from the project directory with `python3 -B -m unittest disco
 
 ## Develop and package
 
-The application starts in `manager.py`. The song scanner is in `catalog.py`. The preview reads steps on demand in `steps.py`. The media pipeline is in `media.py`, and `install.py` handles backups, installation and undo. The browser interface is in `web/`.
+The Windows shortcut starts `launcher.py` through WSL. Running `manager.py` directly uses the same launcher. It owns the loopback socket and passes it to one version of the Python server at a time. Each fresh launch gets a new private URL. The song scanner is in `catalog.py`. The preview reads steps on demand in `steps.py`. The media pipeline is in `media.py`, and `install.py` handles backups, installation and undo. The browser interface is in `web/`.
 
 From a source checkout, `python3 tools/bundle.py` builds `dist/StepMania-Video-Manager.zip` with the Windows launcher and portable folder layout. The ZIP includes the offline SMEditor and Footnotes runtimes and their license notices. Song packs, saved data and development materials stay out of the ZIP.
 
 Use `python3 tools/browser_smoke.py --source` to test the checkout directly. Omit `--source` to build and test the portable ZIP. It needs Node.js and Chrome or Chromium. It generates 4,855 sample folders, exercises both thumbnail views, previews real Footnotes poses and silent charts, trims a local movie and checks the file hashes after undo. The default run stays offline. Add `--online` to also test a live YouTube search and a short video download with yt-dlp.
+
+### Publishing an update
+
+The updater uses [GitHub's latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) for `chihduo/stepmania-manager`. The [asset digest](https://docs.github.com/en/rest/releases/assets) must match the download. The public repository is the trusted publisher. The client requires no GitHub credentials.
+
+Set a higher `major.minor.patch` version in `release.json`. Keep `launcher` at 1 for compatible releases. Push the reviewed changes and manually run **Actions → Publish manager release → Run workflow** on the release branch. The workflow tests, builds, and publishes the `StepMania-Video-Manager.zip` asset under the corresponding `vX.Y.Z` tag. Ordinary pushes do not trigger a build. For a manual release, attach the same output of `tools/bundle.py` to a stable GitHub Release and mark it latest.
+
+The bootstrap and its protocol remain in the original folder. A breaking launcher change needs a fresh full installation and a new protocol number. Stop the launcher and rename `current.json` to `current.json.bak` if you need to return to the bundled version manually. Keep `versions/` for recovery.
+
+Run `python3 -B tools/update_smoke.py` to exercise the real launcher with a temporary game and staged test releases. It simulates GitHub offline, tests the refresh button and F5, and verifies restart and rollback after a deliberately failed startup. This check requires Chrome or Chromium, Node.js and FFmpeg.
 
 The [sync check](docs/screenshots/sync.png) uses a separate browser worker. It finds rapid increases in spectral energy, compares their times with the scheduled chart rows and checks whether several offsets explain the same accents. The preview retains accent times for the most recently checked recording so you can compare difficulties. Run the signal tests with `node --test tests/sync.test.mjs`.
 

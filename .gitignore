@@ -1,5 +1,7 @@
 __pycache__/
 *.pyc
 /dist/
+/versions/
+/current.json
 .venv/
 .pytest_cache/
