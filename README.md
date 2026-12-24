@@ -59,6 +59,7 @@ Click the circled **i** beside the song window’s tabs to open help for **Video
 - **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Click the thumbnail or song details to open **Video editor**, use **Charts & dance** to preview steps or choose **Edit charts** to open SMEditor.
 - **All fields** searches across song details and filenames. Choose **Song title**, **Artist**, **Song pack**, **Subtitle**, **Song folder**, **Movie filename**, **Audio filename** or **Chart filename** to narrow the search. For example, select **Artist** and enter `Apink` to exclude matches found only in titles or folders.
 - Searches ignore case and match all the words you type in any order. Changing the field keeps your query and sidebar filters. **Clear filters** resets the search to **All fields**. In **Each movie** view, a movie filename search shows only the matching files.
+- Select **Export only** under **Backgrounds** to list songs that the library scan has flagged for a video installation problem. Hover over a tile for the reason. **Needs attention** also includes missing or unlinked movies that you may be able to replace.
 - **Each movie** gives every local movie its own tile. This includes alternate movies, video banners and previews. The active choice is labeled separately. Folders without a movie still appear with artwork or a placeholder. Use **Tile size** to adjust the grid.
 - The first launch with this cache scans both song folders. On later launches you can search, preview and edit the saved library while **Checking for changes…** runs. New packs, removed songs and external edits appear when the check finishes. Your search, scroll position and open editor stay in place. If a song changed while it was open, reopen it to use the latest files.
 - Use **Rescan** after making changes outside the app during a session. The manager checks both roots again while you browse. Saving a chart, installing a video or using undo updates that song immediately. JPEG thumbnails are reused until the source file changes.
@@ -163,7 +164,7 @@ In **Video editor**, use **Video starts** below the song slider to choose when t
 
 Check **Loop** beside **Sync video and song** to repeat the cut while the song continues. Uncheck it to play the movie once. With sync enabled, **Play song** lets you check a delayed start and **Play cut** jumps to the movie. A later timed image still takes over at its original beat. To avoid a fade on each repetition of a prepared clip, uncheck **Fade out over the last 2 s** before preparing it.
 
-For an existing background, keep the default trim and choose **Save playback**. Studio backs up the chart and leaves the movie file untouched. **Undo playback changes** restores the previous chart. For a replacement, choose the start and loop settings before installing. You can change them after **Prepare MP4** without encoding again. These settings belong to the SM or SSC chart and apply to every difficulty. **Save MP4** exports only the cut. DWI uses a fixed start at beat zero and plays once.
+For an existing background, keep the default trim and choose **Save playback**. Studio backs up the chart and leaves the movie file untouched. **Undo playback changes** restores the previous chart. For a replacement, choose the start and loop settings before installing. You can change them after **Prepare MP4** without encoding again. These settings belong to the SM, SMA or SSC chart and apply to every difficulty. **Save MP4** exports only the cut. DWI uses a fixed start at beat zero and plays once.
 
 ## Trim and save
 
@@ -177,6 +178,8 @@ For synchronized playback, **Play cut** uses the song offset. Studio accounts fo
 
 ## Install or undo one song
 
+When you open **Video editor**, Studio checks the current song files and tests the proposed background change in memory. If installation is blocked, **Export only** explains why before you encode. You can still use **Prepare for export** and **Save MP4**. Studio checks the files again before writing. A change on disk or insufficient space can still prevent installation.
+
 1. Close StepMania and any tools writing to the song folder. Check the song folder and active chart.
 2. Choose how to install the background for every difficulty.
    - **Whole local video** — Pick a file with **Choose a local video** or select a movie under **Current background**. Click **Install full video** to keep the entire video at its original quality and frame rate. This skips the suggested trim and fade. Studio checks the file and removes any audio without re-encoding the video. The shortcut supports H.264 video in yuv420p up to 1920 × 1080. **Use default** brings it back after a custom trim.
@@ -184,13 +187,15 @@ For synchronized playback, **Play cut** uses the song offset. Studio accounts fo
 3. Use **Reload Songs/Courses** in StepMania. If the old video persists, check Fast Load and the game's static or random background options.
 4. To revert, close StepMania, reopen the song, choose **Undo last installation** and confirm. You can undo earlier installations in turn.
 
-For **SM and SSC**, Studio backs up the active chart, verifies a new `vm-….mp4` in the song folder and updates the background reference. Studio can replace a single normal-speed background or one movie in a sequence of timed images. It keeps the original start and loop settings unless you edit them. A movie cannot cross or overlap an adjacent timed image. Images, transitions and original media stay in place. **Undo last installation** restores the chart and removes the managed video.
+For **SM, SMA and SSC**, Studio backs up the active chart, verifies a new `vm-….mp4` in the song folder and updates the background reference. Studio can replace a single normal-speed background or one movie in a sequence of timed images. It keeps the original start and loop settings unless you edit them. A movie cannot cross or overlap an adjacent timed image. Images, transitions and original media stay in place. **Undo last installation** restores the chart and removes the managed video.
+
+When a chart uses the same movie at several beats, Studio replaces every reference to that movie together. Each cue keeps its original timing, loop setting and transition. The preview follows the first cue and the playback settings are locked for that sequence. Native SMA video changes keep the SMA file format and all per-difficulty timing. A comma inside a local movie name is recognized when the complete filename matches a file in the song folder.
 
 If the chart uses StepMania’s **Centered** effect, Studio keeps it when you replace the movie or adjust its start. StepMania centers the video at its original size and loops it. Turning off **Loop** changes the effect to **StretchNoLoop**, which can scale or crop the video. Studio shows this change before you install or save.
 
 For **DWI**, StepMania plays the only movie in the song folder from beat zero. Studio leaves the `.dwi` file untouched. If one background movie is present, Studio verifies the new cut before moving the old movie into the backup folder. Undo restores that movie under its original name. Folders with multiple movies or a suspected video banner or preview are protected.
 
-Keep `StepMania-Video-Backups/<song ID>/`. If a file has changed since installation, preserve the files and the backup before troubleshooting. Installation requires an unambiguous active chart and local music. Studio protects sequences with multiple movie cues or only images, overlapping cues, extra layers, custom effects, unsafe paths and ambiguous charts. **Charts & dance** can still preview the steps in those songs. It leaves other charts, audio, notes and `Save/` alone. It works with files directly inside the song folder and does not follow symlinks.
+Keep `StepMania-Video-Backups/<song ID>/`. If a file has changed since installation, preserve the files and the backup before troubleshooting. Installation requires an unambiguous active chart and local music. Studio protects sequences with different movies or only images, overlapping cues, extra layers, custom effects, unsafe paths and ambiguous charts. **Charts & dance** can still preview the steps in those songs. It leaves other charts, audio, notes and `Save/` alone. It works with files directly inside the song folder and does not follow symlinks.
 
 ## Local storage and tests
 

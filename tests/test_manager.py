@@ -211,8 +211,81 @@ class Library(unittest.TestCase):
         self.assertAlmostEqual(catalog.movie_lead(4, {"BPMS": "0=120,2=60", "STOPS": "1=.5"}), -3.5)
         self.assertIsNone(catalog.movie_lead(4, {"BPMS": "bad"}))
 
+    def test_commas_inside_a_known_local_movie_name(self):
+        name = "One Shot, Two, Three.avi"
+        movie = self.folder / name
+        cue = b"0=" + name.encode() + b"=1=0=0=1,20=still.jpg"
+        body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + cue + b";")
+        self.chart.write_bytes(body)
+        self.assertTrue(self.scan()["block"], "Do not guess which commas belong to a missing file")
+        movie.write_bytes(b"original")
+        song = self.scan()
+        self.assertEqual((song["block"], song["targets"]), ("", [name, "still.jpg"]))
+        self.assertEqual(install.preflight(self.library, song, None)["following"], 20)
+        clip = self.cache / "clip.mp4"
+        clip.write_bytes(b"verified")
+        before = snapshot(self.folder)
+        updated = install.install(self.library, song, clip, {}, playback={"beat": 3})
+        self.assertIn(b"3.000=" + updated["video"].encode() + b"=1=0=0=1,20=still.jpg", self.chart.read_bytes())
+        install.undo(self.library, updated)
+        self.assertEqual(snapshot(self.folder), before)
+        with self.assertRaises(ValueError):
+            catalog.patch(CHART.replace(b"BGCHANGES:;", b"BGCHANGES:0=one.avi,8=two.avi;"),
+                          "new.mp4", movie_names=["one.avi,8=two.avi"])
+
+    def test_repeated_movie_cues_replace_all_references_and_undo(self):
+        cues = (b"// 0=video.avi is a comment, preserve it\r\n"
+                b"20=VIDEO.AVI=1=0=0=0=StretchNoLoop==CrossFade==,\r\n"
+                b"0=video.avi,8=freeze.png,12=Video.Avi=1=1=0=1=Centered====,\r\n"
+                b"99999=-nosongbg-=1.000=0=0=0 // leave this marker\r\n")
+        body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + cues + b";")
+        self.chart.write_bytes(body)
+        (self.folder / "video.avi").write_bytes(b"pack movie")
+        song = self.scan()
+        self.assertEqual((song["block"], song["movie_beat"]), ("", 0))
+        before = snapshot(self.folder)
+        info = install.preflight(self.library, song, None)
+        self.assertEqual((info["occurrences"], info["following"]), (3, 8))
+        self.assertEqual(snapshot(self.folder), before)
+        self.assertFalse((self.game / "StepMania-Video-Backups").exists())
+        clip = self.cache / "replacement.mp4"
+        clip.write_bytes(b"verified")
+        for changes in ({"loop": False}, {"beat": 2}):
+            with self.assertRaisesRegex(ValueError, "several beats"):
+                install.install(self.library, song, clip, {}, playback=changes)
+        updated = install.install(self.library, song, clip, {})
+        name = updated["video"].encode()
+        self.assertEqual(self.chart.read_bytes(), body.replace(b"VIDEO.AVI", name)
+                         .replace(b"video.avi,", name + b",").replace(b"Video.Avi", name))
+        self.assertEqual(updated["targets"], [updated["video"]] * 2 + ["freeze.png", updated["video"]])
+        install.undo(self.library, updated)
+        self.assertEqual(snapshot(self.folder), before)
+        simple = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:0=video.avi,8=video.avi;")
+        self.assertEqual(catalog.patch(simple, "new.mp4"), simple.replace(b"video.avi", b"new.mp4"))
+
+    def test_repeated_music_alias_and_single_file_effects(self):
+        for effect in (b"UpperLeft", b"StretchNormalAlignLeft", b"StretchNormalGreen",
+                       b"StretchNormalBlue", b"StretchNormalRed"):
+            body = CHART.replace(b"#BGCHANGES:;", b"#ANIMATIONS:0=scene.avi=1=0=0=1=" + effect + b"====;")
+            body += b"#MUSIC:TRACK.wav;\r\n"
+            self.chart.write_bytes(body)
+            self.assertFalse(self.scan()["block"])
+            self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"scene.avi", b"new.mp4"))
+            with self.assertRaises(ValueError):
+                catalog.patch(body + b"#BGCHANGES:0=other.avi;\n", "new.mp4")
+
+    def test_install_preflight_rechecks_changes_and_interrupted_operations(self):
+        song = self.scan()
+        with self.assertRaisesRegex(ValueError, "interrupted"):
+            install.preflight(self.library, song, {"state": "pending"})
+        self.chart.write_bytes(CHART + b"// outside edit\r\n")
+        with self.assertRaisesRegex(ValueError, "song changed"):
+            install.preflight(self.library, song, None)
+        self.assertFalse((self.game / "StepMania-Video-Backups").exists())
+
     def test_ambiguous_or_unsafe_sequences_remain_protected(self):
-        for cues in (b"0=scene.png,64=outro.png", b"0=video.avi,8=video.avi",
+        for cues in (b"0=scene.png,64=outro.png", b"0=video.avi,8=other.avi",
+                     b"0=video.avi,0=video.avi", b"0=video.avi,8=video.avi=1=0=0=1=Custom",
                      b"0=intro.mp4,8=still.jpg,12=video.avi", b"0=video.mp4,0=still.jpg",
                      b"0=still.png,0.001=video.mp4", b"0=video.avi,2=../outside.jpg",
                      b"0=old.avi=1.5,12=outro.png", b"0=old.avi,16=outro.png=1=0=0=1=Custom",

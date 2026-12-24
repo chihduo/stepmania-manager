@@ -1,5 +1,6 @@
 """Startup, refresh, and write-through checks against disposable game folders."""
 from contextlib import closing
+import json
 from pathlib import Path
 import shutil
 import sqlite3
@@ -95,7 +96,7 @@ class StartupCache(unittest.TestCase):
         legacy = "Expected one background cue. Studio protects background sequences."
         with closing(sqlite3.connect(saved.db)) as db, db:
             song = next(s for s in saved.items.values() if s["pack"] == "Pack A")
-            db.execute(catalog.STORE_SONG, catalog._row(self.song, dict(song, block=legacy)))
+            db.execute("UPDATE songs SET data=? WHERE path=?", (json.dumps(dict(song, block=legacy)), str(self.song)))
         with mock.patch("catalog.read_chart", wraps=catalog.read_chart) as read:
             app = manager.Manager(self.game, self.cache, False, after_update=True)
             with app.scan_lock:
@@ -103,17 +104,20 @@ class StartupCache(unittest.TestCase):
             read.assert_called_once_with(self.chart)
         self.assertEqual(self.load().items, saved.items)
 
-    def test_update_rechecks_both_cached_centered_refusals_once(self):
+    def test_update_rechecks_cached_refusals_without_using_the_error_text(self):
         self.chart.write_text(self.chart.read_text().replace(
             "BGCHANGES:;", "BGCHANGES:0=movie.avi=1=0=0=1=Centered====;"))
         saved = self.seed()
         song = next(iter(saved.items.values()))
         self.assertEqual(song["block"], "")
         for reason in ("The background uses a second file or custom visual settings.",
-                       "This background has a second file or an unsupported effect, color or transition."):
+                       "This background has a second file or an unsupported effect, color or transition.",
+                       "Multiple movie cues. Studio cannot choose which one to replace.",
+                       "Studio cannot install a background for .sma songs."):
             with self.subTest(reason=reason):
                 with closing(sqlite3.connect(saved.db)) as db, db:
-                    db.execute(catalog.STORE_SONG, catalog._row(self.song, dict(song, block=reason)))
+                    db.execute("UPDATE songs SET data=? WHERE path=?",
+                               (json.dumps(dict(song, block=reason)), str(self.song)))
                 app = manager.Manager(self.game, self.cache, False, after_update=True)
                 with app.scan_lock:
                     self.assertEqual(app.catalog.items, saved.items)
@@ -129,7 +133,7 @@ class StartupCache(unittest.TestCase):
 
     def test_update_falls_back_to_scanning_without_a_complete_compatible_snapshot(self):
         for damage in (None, "UPDATE snapshots SET version='old'", "DELETE FROM members",
-                       "UPDATE songs SET data='{}'"):
+                       "UPDATE songs SET data='{}'", "UPDATE songs SET data='null'"):
             with self.subTest(damage=damage):
                 if damage:
                     with closing(sqlite3.connect(self.cache / "library.sqlite")) as db, db:

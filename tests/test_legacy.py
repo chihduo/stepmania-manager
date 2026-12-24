@@ -193,6 +193,34 @@ class Conversion(unittest.TestCase):
         self.assertEqual(self.song["chart"], self.file.name)
         self.assertEqual(catalog.Catalog(self.root, self.root / "cache").items[self.song["id"]], self.song)
 
+    def test_native_sma_movie_install_changes_only_the_movie(self):
+        self.start(".sma", SMA)
+        self.assertFalse(self.song["block"])
+        self.assertEqual((self.song["title"], self.song["music"], self.song["offset"]), ("Legacy", "Test.wav", "-0.1"))
+        info = self.command("detail")["playback"]
+        self.assertEqual((info["beat"], info["timing"][0]["bpm"]), (0, 95))
+        clip = self.root / "new.mp4"
+        clip.write_bytes(b"replacement")
+        changed = install.install(self.app.catalog, self.song, clip, {})
+        self.assertEqual(self.file.read_bytes(), SMA.replace(b"clip.mp4", changed["video"].encode()))
+        self.assertFalse(self.target.exists())
+        self.restart()
+        self.command("undo", confirm=True)
+        self.assertEqual(self.file.read_bytes(), SMA)
+        self.assertFalse(self.target.exists())
+
+    def test_sma_without_background_inserts_one_before_timing(self):
+        body = SMA.replace(b"#BGCHANGES:0r=clip.mp4=1=0=0=0,99999=-nosongbg-=1=0=0=0;", b"")
+        body = body.replace(b"0r=95", b"0r=95,384r=140")
+        self.start(".sma", body)
+        self.assertFalse(self.song["block"])
+        info = self.command("detail")["playback"]
+        self.assertEqual(info["timing"][1]["beat"], 2)
+        revised = catalog.patch(body, "added.mp4", {"beat": 4, "loop": True})
+        self.assertEqual(revised, body.replace(b"#ROWSPERBEAT:",
+                         b"#BGCHANGES:4.000=added.mp4=1.000=1=1=1;\n#ROWSPERBEAT:", 1))
+        self.assertIn(b"added.mp4", legacy.to_ssc(revised, ".sma"))
+
     def test_sma_copy_preserves_all_difficulties_and_uses_chart_timing(self):
         self.start(".sma", SMA)
         chart = self.command("chart", key="0/0")

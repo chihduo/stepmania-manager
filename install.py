@@ -10,7 +10,7 @@ import tempfile
 import time
 import uuid
 
-from catalog import CHARTS, MOVIES, child_path, decode, digest, listing, local_file, patch, read_chart, suffix
+from catalog import CHARTS, MOVIES, child_path, decode, digest, listing, local_file, patch, playback, read_chart, suffix
 
 
 def hash_file(file):
@@ -113,16 +113,33 @@ def dwi_restore_pair(folder, journal, record):
     return archive, target
 
 
-def install(catalog, song, clip, details, *, playback=None):
-    """With no replacement clip, journal only a change to the existing movie cue."""
+def _check_source(catalog, song, previous):
+    """Shared read-only checks. Always repeat them immediately before writing."""
     folder = catalog.fresh(song)
-    _, previous = latest(catalog, song)
     if previous and previous["state"] != "installed":
         raise ValueError("An earlier operation was interrupted. Undo it before continuing.")
     chart = local_file(folder, song["chart"])
     original = read_chart(chart)
     if digest(original) != song["chart_hash"]:
         raise ValueError("The chart changed. Rescan the library.")
+    if suffix(chart.name) == ".dwi" and song["movies"]:
+        check_other_charts(folder, chart, song["movies"][0])
+    return folder, chart, original
+
+
+def preflight(catalog, song, previous):
+    """Simulate a replacement on the current bytes without creating a backup or movie."""
+    _, chart, original = _check_source(catalog, song, previous)
+    if suffix(chart.name) == ".dwi":
+        return None
+    patch(original, "vm-0000000000000000.mp4", movie_names=song["movies"])
+    return playback(original, song["movies"])
+
+
+def install(catalog, song, clip, details, *, playback=None):
+    """With no replacement clip, journal only a change to the existing movie cue."""
+    _, previous = latest(catalog, song)
+    folder, chart, original = _check_source(catalog, song, previous)
     token = uuid.uuid4().hex[:16]
     settings_only = clip is None
     name = song["video"] if settings_only else "vm-" + token + ".mp4"
@@ -133,7 +150,11 @@ def install(catalog, song, clip, details, *, playback=None):
         if not name or name not in song["movies"]:
             raise ValueError("Choose a movie to install first.")
         local_file(folder, name)
-    revised = original if dwi else patch(original, name, playback, keep_movie=settings_only)
+    # Remember the local names that disambiguate comma separators. Undo
+    # must still interpret the original bytes if the directory changes.
+    comma_names = [n for n in song["movies"] if "," in n]
+    revised = original if dwi else patch(original, name, playback, keep_movie=settings_only,
+                                         movie_names=comma_names)
     if settings_only and revised == original:
         raise ValueError("The background settings are unchanged.")
     storage = backup_dir(catalog, song)
@@ -145,6 +166,8 @@ def install(catalog, song, clip, details, *, playback=None):
         raise ValueError("Insufficient free space to install this clip.")
     record = dict(path=song["path"], chart=chart.name, old=digest(original),
                   new=digest(revised), movie=name, details=details, playback=playback)
+    if comma_names:
+        record["comma_names"] = comma_names
     if settings_only:
         record["kind"] = "playback"
     else:
@@ -153,7 +176,6 @@ def install(catalog, song, clip, details, *, playback=None):
         record.update(kind="dwi", previous_movie=None)
         if song["movies"]:
             prior = local_file(folder, song["movies"][0])
-            check_other_charts(folder, chart, prior.name)
             record["previous_movie"] = dict(name=prior.name, checksum=hash_file(prior))
     atomic(journal.with_suffix(".bak"), original)
     save_record(journal, record, "pending")
@@ -209,7 +231,8 @@ def undo(catalog, song):
     dwi = suffix(song["chart"]) == ".dwi"
     if dwi != (record.get("kind") == "dwi"):
         raise ValueError("The movie backup does not match the chart format.")
-    expected = original if dwi else patch(original, name, record.get("playback"), keep_movie=settings_only)
+    expected = original if dwi else patch(original, name, record.get("playback"), keep_movie=settings_only,
+                                          movie_names=record.get("comma_names", ()))
     if digest(original) != record["old"] or digest(expected) != record["new"]:
         raise ValueError("The original backup changed.")
     chart = local_file(folder, song["chart"])

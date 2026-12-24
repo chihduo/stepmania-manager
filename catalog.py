@@ -11,22 +11,28 @@ from typing import NamedTuple
 
 ROOTS = ("Songs", "Songs 2")
 DUPLICATE = "Both roots contain this pack and song path."
-CHARTS = (".ssc", ".sma", ".sm", ".dwi", ".bms", ".bme", ".bml", ".pms", ".ksf")
+BACKGROUND_CHARTS = (".ssc", ".sma", ".sm")
+CHARTS = BACKGROUND_CHARTS + (".dwi", ".bms", ".bme", ".bml", ".pms", ".ksf")
 MOVIES = set(".avi .f4v .flv .mkv .mp4 .mpeg .mpg .mov .ogv .webm .wmv".split())
 IMAGES = set(".png .jpg .jpeg .bmp .gif .webp".split())
 MUSIC = set(".ogg .oga .mp3 .wav .flac .opus .m4a".split())
-# Match at line starts so commented tags and '#' in filenames stay data.
-TAG = re.compile(rb"(?mi)^[ \t]*#([a-z0-9_]+)[ \t]*:((?:[^;\\]|\\.)*);", re.S)
+# A header tag starts a line or follows the terminator of another tag.
+TAG = re.compile(rb"(?mi)(?:^|(?<=;))[ \t]*#([a-z0-9_]+)[ \t]*:((?:[^;\\]|\\.)*);", re.S)
 CONTROL = re.compile(rb"(?i)#(?:bgchanges\w*|animations|fgchanges)\s*:")
 DWI_TAG = re.compile(rb"(?i)#([a-z0-9_]+)[ \t]*:([^;]*);")
 # Stock single-file effects whose movie reference is always File1.
-MOVIE_EFFECTS = {b"", b"stretch", b"stretchnormal", b"stretchnoloop", b"stretchrewind", b"centered"}
+MOVIE_EFFECTS = {b"", b"stretch", b"stretchnormal", b"stretchnoloop", b"stretchrewind", b"centered",
+                 b"upperleft", b"stretchnormalalignleft", b"stretchnormalblue",
+                 b"stretchnormalgreen", b"stretchnormalred"}
 # The stock transitions affect how the old background exits, not the new movie's timing.
 TRANSITIONS = {b"", b"crossfade", b"crossfade_faster", b"crossfade_fastest",
                b"fadecenterhorizontal", b"fadecentervertical", b"fadedown", b"fadeup",
                b"fadeleft", b"faderight", b"slidedown", b"slideup", b"slideleft", b"slideright"}
 ROWS_PER_BEAT = 48
 CACHE_VERSION = "index-5"
+# Only re-evaluate refused songs when installation rules broaden. Do not use
+# user-facing error text as a cache key or invalidate every compatible chart.
+INSTALL_RULES = 1
 
 
 def digest(value):
@@ -62,7 +68,17 @@ def tags(raw):
     # Skip large step blocks while retaining per-chart metadata such as #MUSIC.
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = b"   " + raw[3:]
-    return [m for m in TAG.finditer(raw) if m[1].upper() not in (b"NOTES", b"NOTES2")]
+    entries = []
+    last = 0
+    for m in TAG.finditer(raw):
+        # Inline SMA tags are common. Do not treat a stray semicolon in
+        # a comment as the end of a real tag.
+        if m.start() != last and raw[m.start() - 1:m.start()] == b";":
+            continue
+        last = m.end()
+        if m[1].upper() not in (b"NOTES", b"NOTES2"):
+            entries.append(m)
+    return entries
 
 
 def read_chart(path):
@@ -80,6 +96,9 @@ class BackgroundEdit(NamedTuple):
     fields: tuple = ()
     previous: float | None = None
     following: float | None = None
+    # For repeated uses of one movie, (target index, byte start, byte end)
+    # in file order. The main fields above describe the first cue in time.
+    occurrences: tuple = ()
 
     @property
     def effect(self):
@@ -95,25 +114,46 @@ class BackgroundEdit(NamedTuple):
         return len(self.fields) < 6 or self.fields[5].strip() == b"1"
 
 
-def _cues(tag):
+def _cue_boundaries(value, movie_names):
+    """Like the game, consider a complete local filename before splitting on commas."""
+    masked = value
+    for name in movie_names:
+        if "," not in name or any(c in name for c in "=;/\\:\r\n"):
+            continue
+        # Never join two possible media references or guess a missing file.
+        if any(suffix(name[:i]) in MOVIES | IMAGES for i, c in enumerate(name) if c == ","):
+            continue
+        pattern = rb"(?<==)" + re.escape(name.encode("utf-8")) + rb"(?=[=,]|\s*$)"
+        masked = re.sub(pattern, lambda m: m[0].replace(b",", b"_"), masked, flags=re.I)
+    return masked
+
+
+def _cues(tag, movie_names):
     """Keep byte offsets so a replacement cannot match a comment or another cue."""
     # Mask line comments before splitting. Their commas and equals signs are not fields.
     value = re.sub(rb"//[^\r\n]*", lambda m: b" " * len(m[0]), tag[2])
-    for match in re.finditer(rb"[^,]+", value):
-        cue = match[0].strip()
+    boundaries = _cue_boundaries(value, movie_names)
+    for match in re.finditer(rb"[^,]+", boundaries):
+        cue = value[match.start():match.end()].strip()
         if not cue:
             continue
         fields = cue.split(b"=")
         if (len(fields) > 1 and fields[1].strip().lower() == b"-nosongbg-"
-                and re.fullmatch(rb"[\d.+-]+", fields[0].strip())):
+                and re.fullmatch(rb"[\d.+-]+", _cue_position(fields[0]))):
             continue
         start = tag.start(2) + match.start() + len(match[0]) - len(match[0].lstrip())
         yield start + len(fields[0]) + 1, fields
 
 
+def _cue_position(value):
+    # SMALoader delegates backgrounds to SMLoader, which reads the numeric
+    # prefix as beats, even on values such as 0r. Preserve the original bytes.
+    return value.strip().lower().removesuffix(b"r")
+
+
 def _cue_error(fields):
     if (not 2 <= len(fields) <= 11 or not fields[1].strip()
-            or not re.fullmatch(rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", fields[0].strip())):
+            or not re.fullmatch(rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", _cue_position(fields[0]))):
         return "Unrecognized background cue."
     ext = suffix(decode(fields[1].strip()))
     if ext not in MOVIES | IMAGES or any(c in fields[1] for c in (b"/", b"\\", b":", b"\r", b"\n")):
@@ -135,21 +175,23 @@ def _cue_error(fields):
     return ""
 
 
-def background(raw, entries):
-    """Return one safe edit span, visible targets, and a protection reason."""
+def background(raw, entries, movie_names=()):
+    """Identify one replaceable movie, every reference to it, and any reason to stop."""
     changes = [m for m in entries if m[1].upper().startswith(b"BGCHANGES")
                or m[1].upper() in (b"ANIMATIONS", b"FGCHANGES")]
-    main = [m for m in changes if m[1].upper() in (b"BGCHANGES", b"BGCHANGES1")]
+    # SM, SSC and SMA all treat ANIMATIONS as a layer-one alias.
+    main = [m for m in changes if m[1].upper() in (b"BGCHANGES", b"BGCHANGES1")
+            or (m[1].upper() == b"ANIMATIONS" and m[2].strip())]
     targets = []
     block = ""
     if (len(CONTROL.findall(raw)) != len(changes) or len(main) > 1
             or any(m not in main and m[2].strip() for m in changes)):
-        block = "Additional, duplicate or unrecognized background layers."
+        block = "Studio cannot isolate the movie in overlapping, extra or unrecognized background layers."
     cues = []
     for m in changes:
         if m[1].upper() == b"FGCHANGES":
             continue
-        parsed = list(_cues(m))
+        parsed = list(_cues(m, movie_names))
         targets.extend(decode(fields[1].strip()) for _, fields in parsed if len(fields) > 1)
         if m in main:
             cues = parsed
@@ -159,8 +201,14 @@ def background(raw, entries):
         # Insert before the first step block, outside the SSC step sections.
         notes = re.search(rb"(?mi)^[ \t]*#(?:NOTEDATA|NOTES2?)\s*:", raw)
         if not notes:
+            # Inline NOTES must immediately follow an actual parsed header.
+            notes = next((m for tag in entries if (m := TAG.match(raw, tag.end()))
+                          and m[1].upper() in (b"NOTES", b"NOTES2", b"NOTEDATA")), None)
+        grid = next((m for m in entries if m[1].upper() == b"ROWSPERBEAT"), None)
+        if not notes:
             return None, targets, "No standard song header found."
-        at = notes.start()
+        # Keep a new SMA background before the per-difficulty timing blocks.
+        at = min(notes.start(), grid.start()) if grid else notes.start()
         newline = b"\r\n" if b"\r\n" in raw else b"\n"
         return BackgroundEdit(at, at, b"#BGCHANGES:0.000=%s=1.000=1=1=0;" + newline), targets, block
     tag = main[0]
@@ -177,28 +225,32 @@ def background(raw, entries):
         if error:
             return None, targets, error
     index = 0
+    occurrences = ()
     previous = following = None
     if len(cues) > 1:
-        # Images before and after one movie have their own beats and transitions.
-        # Only the movie cue is editable. Never change the surrounding sequence.
         movies = [i for i, name in enumerate(targets) if suffix(name) in MOVIES]
-        if len(movies) != 1:
-            return None, targets, ("Multiple movie cues. Studio cannot choose which one to replace."
-                                   if movies else "This image sequence has no movie cue to replace.")
-        beats = [float(fields[0]) for _, fields in cues]
+        if not movies:
+            return None, targets, "This image sequence has no movie cue to replace."
+        if len({targets[i].casefold() for i in movies}) > 1:
+            return None, targets, "Different movies share this sequence. Studio cannot choose which one to replace."
+        beats = [float(_cue_position(fields[0])) for _, fields in cues]
         if (any(not -10000 < beat < 1e8 for beat in beats)
                 or len({round(beat * ROWS_PER_BEAT) for beat in beats}) != len(beats)):
             return None, targets, "The background changes have overlapping or invalid beats."
-        index = movies[0]
+        index = min(movies, key=beats.__getitem__)
+        if len(movies) > 1:
+            # A single substitution must cover all activations, including
+            # those separated by stills. Preserve the per-cue playback flags.
+            occurrences = tuple((i, cues[i][0], cues[i][0] + len(cues[i][1][1])) for i in movies)
         previous = max((b for b in beats if b < beats[index]), default=None)
         following = min((b for b in beats if b > beats[index]), default=None)
     start, fields = cues[index]
-    beat = float(fields[0])
+    beat = float(_cue_position(fields[0]))
     # StepMania reserves -10000 for its initial fallback.
     if not -10000 < beat < 1e8:
         return None, targets, "The background start beat is outside the supported range."
     return BackgroundEdit(start, start + len(fields[1]), b"%s", beat, index, tuple(fields),
-                          previous, following), targets, block
+                          previous, following, occurrences), targets, block
 
 
 def _movie_timing(fields):
@@ -208,18 +260,25 @@ def _movie_timing(fields):
     timing = {name: re.sub(r"//[^\r\n]*", "", fields[name])
               for name in ("BPMS", "STOPS", "FREEZES", "DELAYS", "WARPS") if name in fields}
     try:
+        if "ROWSPERBEAT" in fields:
+            from legacy import sma_value
+            resolution = int(fields["ROWSPERBEAT"].split(",")[0].split("=")[-1])
+            if not 1 <= resolution <= 1000000:
+                return None
+            timing = {name: sma_value(name, value, resolution) for name, value in timing.items()}
         return timeline(timing)
     except ValueError:
         return None
 
 
-def playback(raw):
+def playback(raw, movie_names=()):
     entries = tags(raw)
-    span, _, reason = background(raw, entries)
+    span, _, reason = background(raw, entries, movie_names)
     if reason:
         raise ValueError(reason)
     return dict(beat=span.beat, loop=span.loop, effect=span.effect.decode("ascii"),
-                previous=span.previous, following=span.following, timing=_movie_timing(song_fields(entries)))
+                previous=span.previous, following=span.following, occurrences=len(span.occurrences) or 1,
+                timing=_movie_timing(song_fields(entries)))
 
 
 def movie_lead(beat, fields):
@@ -287,16 +346,19 @@ def _edit_playback(raw, span, options):
     return raw, beat, loop
 
 
-def patch(raw, filename, playback=None, *, keep_movie=False):
-    span, expected, reason = background(raw, tags(raw))
+def patch(raw, filename, playback=None, *, keep_movie=False, movie_names=()):
+    span, expected, reason = background(raw, tags(raw), movie_names)
     if reason:
         raise ValueError(reason)
+    if span.occurrences and (keep_movie or playback):
+        raise ValueError("This movie plays at several beats. Its individual playback settings must stay in place.")
     if keep_movie and expected:
         if expected[span.target].casefold() != filename.casefold():
             raise ValueError("The active movie changed. Reopen the song.")
         revised = raw
     else:
-        if any(c in filename for c in ",;=\\/:#\n\r"):
+        if (any(c in filename for c in ";=\\/:#\n\r")
+                or ("," in filename and not (keep_movie and filename in movie_names))):
             raise ValueError("This movie name cannot be written safely in a chart.")
         encoded = filename.encode("utf-8")
         if not filename.isascii():
@@ -304,14 +366,20 @@ def patch(raw, filename, playback=None, *, keep_movie=False):
                 raw.decode("utf-8")
             except UnicodeDecodeError:
                 encoded = filename.encode("cp1252")
-        revised = raw[:span.start] + span.template % encoded + raw[span.end:]
-        expected[span.target:span.target + 1] = [filename]
-    updated, targets, reason = background(revised, tags(revised))
+        chunks = []
+        cursor = 0
+        for index, start, end in span.occurrences or ((span.target, span.start, span.end),):
+            chunks.extend((raw[cursor:start], span.template % encoded))
+            expected[index:index + 1] = [filename]
+            cursor = end
+        chunks.append(raw[cursor:])
+        revised = b"".join(chunks)
+    updated, targets, reason = background(revised, tags(revised), movie_names)
     if reason or targets != expected:
         raise ValueError("Could not verify the new background reference.")
     if playback is not None:
         revised, beat, loop = _edit_playback(revised, updated, playback)
-        checked, targets, reason = background(revised, tags(revised))
+        checked, targets, reason = background(revised, tags(revised), movie_names)
         if reason or targets != expected or checked.beat != beat or checked.loop != loop:
             raise ValueError("Could not verify the new background settings.")
     return revised
@@ -332,7 +400,7 @@ def song_fields(entries):
     fields = {}
     for match in entries:
         key = match[1].decode().upper()
-        if key == "NOTEDATA":
+        if key == "NOTEDATA" or (key == "ROWSPERBEAT" and key in fields):
             break
         fields.setdefault(key, decode(match[2].strip()))
     return fields
@@ -357,6 +425,8 @@ def describe(folder, names, stamp):
     else:
         entries = tags(raw)
     fields = song_fields(entries)
+    if fmt == ".sma" and "PREVIEW" in fields:
+        fields["PREVIEWVID"] = fields["PREVIEW"]
 
     def named(key):
         return lower.get(fields.get(key, "").casefold())
@@ -379,17 +449,18 @@ def describe(folder, names, stamp):
                          or movies[0] in (named("BANNER"), named("PREVIEWVID"), named("CDTITLE"))):
             block = "The only DWI movie may be a banner or preview. Studio will leave it in place."
     else:
-        edit, targets, block = background(raw, entries)
+        edit, targets, block = background(raw, entries, movies)
         if edit and not block:
             movie_beat = edit.beat
     music_tag = "FILE" if dwi else "MUSIC"
     music_key = music_tag.encode()
-    if fmt not in (".ssc", ".sm", ".dwi"):
+    if not dwi and fmt not in BACKGROUND_CHARTS:
         block = f"Studio cannot install a background for {fmt} songs."
     elif sum(suffix(n) == fmt for n in charts) != 1 or len(names) != len(lower):
         block = "Several files have the same priority."
-    elif sum(1 for m in entries if m[1].upper() == music_key and m[2].strip()) > 1:
-        block = "Several music entries share this background."
+    elif len({decode(m[2].strip()).casefold() for m in entries
+              if m[1].upper() == music_key and m[2].strip()}) > 1:
+        block = "Several music files share this background."
     music = named(music_tag)
     # StepMania falls back to local music when a pack renamed its audio.
     shared = dwi and any(c in fields.get("FILE", "") for c in "/\\:")
@@ -452,12 +523,10 @@ def _record(folder, stamp, data):
     """A cached record must still describe the physical song that was indexed."""
     try:
         song = json.loads(data)
-        # Older versions refused some single movies, delayed starts and stock
-        # effects such as Centered. Recheck those refusals once on upgrade.
-        if (song["block"] == "Expected one background cue. Studio protects background sequences."
-                or str(song["block"]).startswith("The background starts outside the intro, at beat ")
-                or song["block"] == "The background uses a second file or custom visual settings."
-                or song["block"] == "This background has a second file or an unsupported effect, color or transition."):
+        if not isinstance(song, dict):
+            return None
+        rules = song.pop("_install_rules", None)
+        if song["block"] and rules != INSTALL_RULES:
             return None
         rel = "/".join(folder.parts[-3:])
         if (song["path"] == rel and song["id"] == digest(rel)[:24]
@@ -489,7 +558,8 @@ STORE_SONG = "INSERT OR REPLACE INTO songs(path, stamp, data) VALUES(?,?,?)"
 
 
 def _row(folder, song):
-    return str(folder), CACHE_VERSION + song["stamp"], json.dumps(song)
+    stored = dict(song, _install_rules=INSTALL_RULES) if song["block"] else song
+    return str(folder), CACHE_VERSION + song["stamp"], json.dumps(stored)
 
 
 class Catalog:

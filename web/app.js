@@ -52,7 +52,7 @@ function songTile(song) {
   if (song.file) button.title += "\n" + song.file;
   art.append(node("span", label, "tag" + (protectedSong(song) ? " warn" : song.kind === "Managed" ? " done" : "")));
   if (song.movies.length > 1 || song.block)
-    art.append(node("span", song.block ? "Protected" : song.movies.length + " files", "flag"));
+    art.append(node("span", song.block ? "Export only" : song.movies.length + " files", "flag"));
   const meta = node("span", undefined, "meta");
   meta.append(node("b", song.title), node("small", song.file || song.artist || "Unknown artist"),
     node("span", song.root + " / " + song.pack, "place"));
@@ -154,7 +154,8 @@ function filter(reset = true) {
   const byRoot = songs.filter(s => !root || s.root === root);
   const byPack = byRoot.filter(s => !pack || s.pack === pack);
   const types = counts(byPack, "kind");
-  types.push(["Needs attention", byPack.filter(protectedSong).length]);
+  types.push(["Needs attention", byPack.filter(protectedSong).length],
+             ["Export only", byPack.filter(s => s.block).length]);
   if (kind && !types.some(([value]) => value === kind)) kind = "";
   choosing("roots", counts(songs, "root"), root, "All songs", v => {root = v; pack = kind = "";});
   choosing("packs", counts(byRoot, "pack"), pack, "All packs", v => {pack = v; kind = "";});
@@ -167,7 +168,9 @@ function filter(reset = true) {
   };
   const field = $("sort").value;
   rows = byPack.filter(s => {
-    if (kind && !(kind === "Needs attention" ? protectedSong(s) : s.kind === kind)) return false;
+    if (kind === "Needs attention" && !protectedSong(s)) return false;
+    if (kind === "Export only" && !s.block) return false;
+    if (kind && kind !== "Needs attention" && kind !== "Export only" && s.kind !== kind) return false;
     return !terms.length || searchValues(s, scope).some(matchesText);
   }).sort((a,b) => sort.compare(a[field], b[field]) || sort.compare(a.title,b.title) || sort.compare(a.path,b.path));
   const matches = rows.length, withVideo = rows.filter(s => s.video).length;
@@ -382,7 +385,7 @@ function startVideoEditor(session) {
   });
   choices.sort((a,b) => Number(b.active) - Number(a.active));
   $("current").replaceChildren(...choices.map(c => c.button));
-  const info = [song.note, song.block, song.history && "Script log · " + song.history].filter(Boolean);
+  const info = [song.note, song.history && "Script log · " + song.history].filter(Boolean);
   $("summary").textContent = info.join("\n");
   document.querySelector(".sources").scrollTop = 0;
   task("Reading song audio…", async () => {
@@ -620,6 +623,10 @@ function loadSource(action, args, label, button) {
     resetTrim();
     if (window.innerWidth < 731) document.querySelector(".player").scrollIntoView();
     else if (action === "upload" && source.direct) $("review").scrollIntoView({block:"nearest"});
+    if (installRestriction(session))
+      return "Use Prepare for export to save a downloadable copy of this cut.";
+    if (session.currentMovie && session.detail.playback?.occurrences > 1)
+      return "Use Prepare MP4 for a new cut. All cues for this movie keep their playback settings.";
     if (session.currentMovie && session.detail.playback)
       return "Adjust Video starts or Loop to save playback without changing the movie. Use Prepare MP4 for a new cut.";
     if (source.direct && !installBlock(session))
@@ -764,7 +771,8 @@ function startSeconds(session) {
   return -offset(session) - (session.song.movie_lead ?? 0);
 }
 function playbackControls(session) {
-  const disabled = !session.detail.playback || session.writing;
+  const p = session.detail.playback;
+  const disabled = !p || p.occurrences > 1 || session.writing;
   beatInput.disabled = loopToggle.disabled = $("movieReset").disabled = disabled;
   secondsInput.disabled = disabled || !session.timing;
   $("movieHere").disabled = secondsInput.disabled || !session.detail.audio;
@@ -777,10 +785,11 @@ function loadPlayback(session) {
   loopToggle.checked = !!p?.loop;
   playbackControls(session);
   playbackHint(session);
+  showInstallStatus(session);
 }
 function playbackError(session) {
   const p = session.detail.playback;
-  if (!p) return "";
+  if (!p || p.occurrences > 1) return "";
   const beat = beatInput.valueAsNumber;
   if (!(beat > -10000 && beat < 1e8) || (session.timing && !Number.isFinite(secondsInput.valueAsNumber)))
     return "Enter a valid video start.";
@@ -794,7 +803,7 @@ function playbackError(session) {
 }
 function playbackChanges(session) {
   const p = session.detail.playback;
-  if (!p) return;
+  if (!p || p.occurrences > 1) return;
   const result = {};
   if (beatInput.valueAsNumber !== p.beat) result.beat = roundMillis(beatInput.valueAsNumber);
   if (loopToggle.checked !== p.loop) result.loop = loopToggle.checked;
@@ -804,6 +813,9 @@ function playbackHint(session) {
   const hint = $("movieHint"), error = playbackError(session);
   let message = "";
   if (/\.dwi$/i.test(session.song.chart)) message = "DWI movies start at beat zero and play once.";
+  else if (session.detail.playback?.occurrences > 1)
+    message = "This movie is used " + session.detail.playback.occurrences +
+      " times. Preview follows the first cue. Each cue keeps its start and loop settings.";
   else if (session.detail.playback && !session.timing) message = "Song timing unavailable. Set the start by beat only.";
   else if (session.detail.playback && playbackChanges(session)) {
     message = readonly ? "Read-only preview. Playback settings cannot be saved." :
@@ -1095,13 +1107,23 @@ video.onerror = () => {
   if (edit && video.hasAttribute("src")) warn("The browser could not play this movie. Try another source or reload the song.");
 };
 
-function installBlock(session) {
+function installRestriction(session) {
   if (readonly) return "Read-only session. Restart Studio without --read-only to install.";
   if (session.song.block) return session.song.block;
-  const error = playbackError(session);
-  if (error) return error;
-  if (!session.detail.audio) return "Song audio unavailable. Check the music file and reopen this song.";
+  if (session.detail.install_error) return session.detail.install_error;
+  if ("audio" in session.detail && !session.detail.audio)
+    return "Song audio unavailable. Check the music file and reopen this song.";
   return "";
+}
+function showInstallStatus(session) {
+  const reason = installRestriction(session);
+  $("installReason").textContent = reason;
+  $("installNotice").hidden = !reason;
+  $("render").textContent = reason ? "Prepare for export" : "Prepare MP4";
+}
+function installBlock(session) {
+  return installRestriction(session) || playbackError(session) ||
+    (!session.detail.audio ? "Wait for the song audio to load." : "");
 }
 
 function installSummary(session) {
@@ -1110,11 +1132,18 @@ function installSummary(session) {
     const backup = song.video ? "Studio will move " + song.video + " to the backup folder. " : "";
     return backup + "StepMania will play this cut from beat zero for every difficulty. The DWI file stays unchanged.";
   }
+  const p = session.detail.playback;
+  if (p?.occurrences > 1)
+    return "Studio will back up " + song.chart + " and replace the same movie at " + p.occurrences +
+      " cues. Cue timing, effects and images stay in place.";
   const mode = loopToggle.checked ? "loops" : "plays once";
-  // Centered always loops. A deliberate change to play once also changes sizing.
-  const placement = session.detail.playback?.effect !== "centered" ? "" : loopToggle.checked ?
-    " StepMania keeps the Centered effect." :
-    " Turning off Loop replaces Centered with StretchNoLoop and may scale or crop the movie.";
+  // A named placement or tint takes precedence over the chart's loop bit.
+  const effect = {centered:"Centered", upperleft:"UpperLeft", stretchnormalalignleft:"StretchNormalAlignLeft",
+                  stretchnormalblue:"StretchNormalBlue", stretchnormalgreen:"StretchNormalGreen",
+                  stretchnormalred:"StretchNormalRed"}[p?.effect];
+  const placement = !effect ? "" : loopToggle.checked ?
+    " StepMania keeps the " + effect + " effect." :
+    " Turning off Loop replaces " + effect + " with StretchNoLoop and may change the size or color.";
   return "Studio will back up " + song.chart + ". The movie starts at beat " + (playbackChanges(session)?.beat ?? beatInput.value) +
     " and " + mode + " for every difficulty." + placement +
     (song.targets.length > 1 ? " Timed images and transitions stay in place." : "");
@@ -1162,7 +1191,7 @@ function updateReview(session) {
     "Verified MP4 · " + time(cut.duration) + " · " + (cut.size / 1048576).toFixed(1) + " MiB · " :
     "Full video · " + time(source.duration) + " · No trim, fade or re-encoding. " +
     (source.audio ? "Audio will be removed. " : "");
-  const unavailable = cut ? "Export only. " : "Use Prepare MP4 to export a copy. ";
+  const unavailable = cut ? "Export only. " : "Use " + $("render").textContent + " to export a copy. ";
   $("change").textContent = summary + (block ? unavailable + block : installSummary(session));
 }
 

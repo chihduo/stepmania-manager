@@ -109,6 +109,7 @@
     <button id="close" aria-label="Close editor">✕</button>
   </div>
   <div id="videoPanel">
+  <div id="installNotice" role="status" hidden><strong>Export only</strong> <span id="installReason"></span></div>
   <div id="alert" hidden role="alert"></div>
   <div class="columns">
     <div class="sources">
@@ -207,7 +208,7 @@
         <label><input type="checkbox" id="fade" checked disabled> Fade out over the last 2 s</label>
         <label id="syncOption"><input id="music" type="checkbox" checked disabled> Sync video and song</label>
         <label title="Repeat the video while the song continues"><input type="checkbox" id="loop" disabled> Loop</label>
-        <button class="primary" id="render" disabled>Prepare MP4</button>
+        <button class="primary" id="render" aria-describedby="installNotice" disabled>Prepare MP4</button>
       </div>
       <div id="review" hidden>
         <div id="change"></div>

@@ -106,6 +106,14 @@ def fixtures(game):
         "99999=-nosongbg-=1.000=0=0=0 // preserve\n;\n#NOTES:0000;\n")
     shutil.copyfile(fixture / "beats.wav", centered / "beats.wav")
     shutil.copyfile(folder / "preview.avi", centered / "Scene.avi")
+    repeated = game / "Songs" / "Pack 16" / "Fixture 0016"
+    (repeated / "Movie.sma").write_text(
+        "#TITLE:Fixture 0016;#ARTIST:Sample;#MUSIC:beats.wav;\n"
+        "#ROWSPERBEAT:0=192;#OFFSET:-0.25;#BPMS:0r=120;\n"
+        "#BGCHANGES:0r=Scene.mp4=1=0=0=1=UpperLeft====,4=black.png,8=Scene.mp4=1=1=0=0;\n"
+        "#NOTES:pump-single::Easy:1:0,0,0,0,0:\n10000\n01000\n00100\n00001\n;\n")
+    shutil.copyfile(fixture / "beats.wav", repeated / "beats.wav")
+    shutil.copyfile(folder / "demo.mp4", repeated / "Scene.mp4")
     return folder
 
 

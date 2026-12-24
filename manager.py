@@ -17,7 +17,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 import updates
 
-from catalog import Catalog, ROOTS, digest, local_file, playback, read_chart, suffix
+from catalog import Catalog, ROOTS, local_file
 import chartedit
 import install
 import noteskin
@@ -212,11 +212,12 @@ class Manager:
         if action == "detail":
             _, record = install.latest(self.catalog, song)
             result = dict(backup=record, audio=None, duration=None, movie_mtime_ms={}, playback=None)
-            if not song["block"] and suffix(song["chart"]) in (".sm", ".ssc"):
-                raw = read_chart(local_file(folder, song["chart"]))
-                if digest(raw) != song["chart_hash"]:
-                    raise ValueError("The chart changed. Rescan and reopen the song.")
-                result["playback"] = playback(raw)
+            if not song["block"]:
+                try:
+                    result["playback"] = install.preflight(self.catalog, song, record)
+                except (ValueError, OSError) as exc:
+                    # Keep the player, Undo and standalone MP4 export available.
+                    result["install_error"] = str(exc)
             for name in song["movies"]:
                 try:
                     modified = local_file(folder, name).stat().st_mtime_ns // 1_000_000

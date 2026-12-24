@@ -249,13 +249,41 @@ async function testEarlyMovie() {
   await clickButton("clear");
 }
 
+async function testRepeatedSma() {
+  assert.equal(await evaluate("searchLibrary('title','Fixture 0016')"), 1);
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && edit.detail.audio");
+  assert.ok(await evaluate("edit.song.chart==='Movie.sma' && $('installNotice').hidden"));
+  assert.ok(await evaluate("$('movieHint').innerText.includes('2 times') && $('loop').disabled && movieBeat.disabled"));
+  await clickSelector("#current .source");
+  await waitFor("!edit.busy && edit.source && video.readyState>=2");
+  assert.ok(await evaluate("$('change').innerText.includes('replace the same movie at 2 cues') && !$('install').disabled"));
+  await clickButton("install");
+  await waitFor("!edit && rows[0].kind==='Managed'");
+  assert.ok(await evaluate("rows[0].targets[0]===rows[0].video && rows[0].targets[2]===rows[0].video"));
+  assert.ok(await evaluate("rows[0].targets[1]==='black.png' && rows[0].chart==='Movie.sma'"));
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && !$('undo').hidden");
+  await clickButton("undo");
+  await waitFor("!edit && rows[0].video==='Scene.mp4'");
+  assert.deepEqual(await evaluate("rows[0].targets"), ["Scene.mp4","black.png","Scene.mp4"]);
+  await clickButton("clear");
+}
+
 async function testDwiInstall() {
   const before = dialogs.length;
   for (const index of [4, 2]) {
     assert.equal(await evaluate("searchLibrary('title','Fixture 000" + index + "')"), 1);
+    if (index === 4) {
+      await clickSelector('#kinds button[title="Export only"]');
+      assert.ok(await evaluate("rows.length===1 && document.querySelector('.card .flag').innerText==='Export only'"));
+    }
     await clickSelector(".card");
     await waitFor("edit && !edit.busy && edit.detail.audio");
     assert.equal(await evaluate("Number(edit.song.offset)"), -.25);
+    assert.equal(await evaluate("$('installNotice').hidden"), index === 2);
+    if (index === 4)
+      assert.ok(await evaluate("$('installNotice').innerText.includes('several movies') && $('render').innerText==='Prepare for export'"));
     assert.ok(await evaluate("$('loop').disabled && movieSeconds.disabled && movieBeat.disabled"));
     await clickSelector("#current .source");
     await waitFor("!edit.busy && edit.source && video.readyState>=2");
@@ -268,6 +296,7 @@ async function testDwiInstall() {
       assert.ok(await evaluate("dialog.open && !edit.busy && edit.cut && $('install').disabled"));
       await clickButton("close");
       await waitFor("!edit");
+      await clickButton("clear");
       continue;
     }
     assert.ok(await evaluate("$('change').innerText.includes('Pack.mp4') && $('change').innerText.includes('DWI file stays unchanged')"));
@@ -1154,6 +1183,7 @@ async function test() {
   await testLibrarySearch();
   await testEditorHelp();
   await testDwiInstall();
+  await testRepeatedSma();
   await testFullInstall();
   await testMoviePlayback();
   await testCenteredMovie();
