@@ -133,9 +133,11 @@ Open **Move preferences** to control side-to-side swings and crossed feet on Dan
 
 ## Listen to the local song
 
-Drag the song slider to any point and click **Play song**. You can listen before choosing a video, seek during playback, and pause or resume at the same position. With the slider focused, the left and right arrow keys move in 0.1-second steps.
+The four buttons beside the song slider work in pairs. The music notes control the song, and the scissors control the video cut. Hover over a button to see its action. **Play** and **Pause** keep your place. **Replay song** starts at the beginning of the local audio, and **Replay cut** starts at the selected trim point.
 
-**Sync video and song** starts checked each time you open the editor. It works with local movies, YouTube downloads and prepared MP4s. **Play cut** starts at the trim point. **Play song** starts at the song slider and brings the video along when that position falls within the cut. The video’s own play button also starts the song. If you seek the song outside the cut, it continues on its own.
+You can listen before choosing a video. Drag the song slider to seek, or focus it and use the left and right arrow keys to move in 0.1-second steps.
+
+**Sync video and song** sits beside the fade option and starts checked each time you open the editor. It works with local movies, YouTube downloads and prepared MP4s. **Play song** starts at the song slider and brings the video along when that position falls within the cut. The video’s own play button also starts the song. If you seek the song outside the cut, it continues on its own.
 
 Uncheck **Sync video and song** to listen and scrub the video independently while finding cut points. Your choice stays in effect while you compare videos or switch tabs for this song. The checkbox is disabled when local song audio is unavailable. While YouTube is streaming, Studio pauses local playback and hides these controls. Sync and seeking leave trim points and prepared MP4s unchanged.
 

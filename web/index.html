@@ -105,14 +105,40 @@
         <audio id="audio" preload="auto"></audio>
         <div id="intro">Choose a movie to start trimming.</div>
       </div>
-      <div id="sourceLabel"></div>
-      <div class="playbar">
-        <button id="play" disabled>▶ &nbsp;Play cut</button>
-        <label id="syncOption"><input id="music" type="checkbox" checked disabled> Sync video and song</label>
+      <div class="row sourceInfo">
+        <div id="sourceLabel"></div>
         <div id="clock">0:00.0</div>
       </div>
-      <div class="songbar" role="group" aria-label="Local song">
-        <button type="button" id="playSong" disabled>▶ Play song</button>
+      <div class="songbar" role="group" aria-label="Song and cut playback">
+        <div class="playback">
+          <svg width="0" height="0" aria-hidden="true">
+            <defs>
+              <g id="songIcon">
+                <path d="M6 14V5l8-2v9M6 8l8-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+                <ellipse cx="4" cy="14.5" rx="3" ry="2.5"/><ellipse cx="12" cy="12.5" rx="3" ry="2.5"/>
+              </g>
+              <g id="cutIcon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <circle cx="4" cy="5" r="2.6"/><circle cx="4" cy="15" r="2.6"/>
+                <path d="m6 7 9 9M6 13l9-9"/>
+              </g>
+              <path id="playIcon" d="M22 3v14l12-7z"/>
+              <path id="pauseIcon" d="M22 3h4v14h-4zM29 3h4v14h-4z"/>
+              <path id="replayIcon" d="M21 3v5h5M21 8a7 7 0 1 1 .4 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </defs>
+          </svg>
+          <button type="button" id="playSong" title="Play song" aria-label="Play song" disabled>
+            <svg aria-hidden="true" viewBox="0 0 36 20"><use href="#songIcon"/><use class="action" href="#playIcon"/></svg>
+          </button>
+          <button type="button" id="replaySong" title="Replay song" aria-label="Replay song" disabled>
+            <svg aria-hidden="true" viewBox="0 0 36 20"><use href="#songIcon"/><use href="#replayIcon"/></svg>
+          </button>
+          <button type="button" id="playCut" title="Play cut" aria-label="Play cut" disabled>
+            <svg aria-hidden="true" viewBox="0 0 36 20"><use href="#cutIcon"/><use class="action" href="#playIcon"/></svg>
+          </button>
+          <button type="button" id="replayCut" title="Replay cut" aria-label="Replay cut" disabled>
+            <svg aria-hidden="true" viewBox="0 0 36 20"><use href="#cutIcon"/><use href="#replayIcon"/></svg>
+          </button>
+        </div>
         <input type="range" id="songSeek" min="0" max="0" value="0" step="0.1"
                aria-label="Local song position" disabled>
         <span id="songClock">0:00.0 / —</span>
@@ -123,8 +149,12 @@
         <div class="point"><label for="start">Start</label><input type="range" id="in" min="0" step="0.1" aria-label="Start point"><input type="number" id="start" aria-label="Start seconds" min="0" step="0.1"><button id="from">Set here</button></div>
         <div class="point"><label for="end">End</label><input type="range" id="out" min="0" step="0.1" aria-label="End point"><input type="number" id="end" aria-label="End seconds" min="0" step="0.1"><button id="to">Set here</button></div>
         <div id="length"></div>
-        <div class="row"><label><input type="checkbox" id="fade" checked> Fade out over the last 2 s</label><button class="primary" id="render">Prepare MP4</button></div>
       </fieldset>
+      <div class="row trimOptions">
+        <label><input type="checkbox" id="fade" checked disabled> Fade out over the last 2 s</label>
+        <label id="syncOption"><input id="music" type="checkbox" checked disabled> Sync video and song</label>
+        <button class="primary" id="render" disabled>Prepare MP4</button>
+      </div>
       <div id="review" hidden>
         <div id="change"></div>
         <div class="row"><a id="export" download="stepmania-background.mp4">Save MP4</a><button class="primary" id="install">Install for this song</button></div>

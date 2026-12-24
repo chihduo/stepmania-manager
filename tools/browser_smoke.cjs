@@ -78,21 +78,29 @@ async function checkSyncOption(checked, disabled = false) {
 
 async function testVideoSync() {
   await checkSyncOption(true);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.songbar button')].map(b =>
+    !b.textContent.trim() && b.querySelector('svg[aria-hidden=true]')?.getBoundingClientRect().width>0 &&
+    b.getAttribute('aria-label')===b.title && b.title)`), ["Play song", "Replay song", "Play cut", "Replay cut"]);
+  assert.ok(await evaluate("$('fade').parentElement.nextElementSibling===$('syncOption')"));
   const together = "!video.paused && !audio.paused && Math.abs(video.currentTime-audio.currentTime-.25)<.2";
-  await clickButton("play");
+  await clickButton("playCut");
   await waitFor(together + " && audio.currentTime>.1");
+  assert.ok(await evaluate(`$('playSong').title==='Pause song' && $('playCut').title==='Pause cut' &&
+    [...document.querySelectorAll('.playback .action')].every(icon => icon.getAttribute('href')==='#pauseIcon')`));
   await clickButton("music");
   await waitFor("!video.paused && audio.paused");
   await seekSong(4);
   await clickButton("music");
   await waitFor(together);
-  await clickButton("play");
+  await clickButton("playCut");
   await waitFor("video.paused && audio.paused");
 
   // Starting from the song uses the current slider position.
   await seekSong(1.5);
   await clickButton("playSong");
   await waitFor(together + " && audio.currentTime>1.5");
+  await clickButton("replaySong");
+  await waitFor(together + " && audio.currentTime<1");
   await clickButton("playSong");
   await waitFor("video.paused && audio.paused");
 
@@ -118,7 +126,7 @@ async function testVideoSync() {
 async function independentPlayback() {
   await checkSyncOption(false);
   await seekSong(2.1);
-  await evaluate("$('play').click()");
+  await evaluate("$('playCut').click()");
   await waitFor("edit.playing && !video.paused && video.currentTime>0.1");
   assert.ok(await evaluate("audio.paused && Math.abs(audio.currentTime-2.1)<0.05"));
   await seekSong(4.4);
@@ -132,6 +140,36 @@ async function independentPlayback() {
   assert.ok(await evaluate("video.paused && !audio.paused && audio.currentTime>4.5"));
   await evaluate("$('playSong').click()");
   await waitFor("audio.paused");
+}
+
+async function testCutControls() {
+  // The same 2.4–5.7 s selection starts at 2.4 in the source and 0 in the rendered file.
+  const first = await evaluate("edit.previewCut ? 0 : 2.4");
+  await clickButton("music");
+  await seekSong(2);
+  await clickButton("playCut");
+  await waitFor("!video.paused && video.currentTime>" + (first + .1));
+  await evaluate("video.currentTime=" + (first + 1.5));
+  await waitFor("!video.seeking");
+  await clickButton("playCut");
+  await waitFor("video.paused && $('playCut').title==='Play cut'");
+  const paused = await evaluate("video.currentTime");
+  await clickButton("playCut");
+  await waitFor("!video.paused && !video.seeking");
+  assert.ok(Math.abs(await evaluate("video.currentTime") - paused) < .7);
+  await clickButton("replayCut");
+  await waitFor("!video.paused && !video.seeking && Math.abs(video.currentTime-" + first + ")<.7");
+  assert.ok(await evaluate("audio.paused && Math.abs(audio.currentTime-2)<.05"));
+  await clickButton("playCut");
+  // Starting the song alone leaves the paused cut in place until sync is re-enabled.
+  const held = await evaluate("video.currentTime");
+  await clickButton("replaySong");
+  await waitFor("!audio.paused && audio.currentTime<1");
+  assert.ok(await evaluate("video.paused && video.currentTime===" + held));
+  await clickButton("music");
+  await waitFor("!video.paused && !audio.paused && Math.abs(video.currentTime-audio.currentTime-.25-" + first + ")<.2");
+  await clickButton("replayCut");
+  await waitFor("!video.paused && !audio.paused && audio.currentTime<1");
 }
 
 async function testVideoSearch() {
@@ -778,7 +816,7 @@ async function test() {
   assert.equal(await evaluate("root"), "Songs 2");
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy");
-  assert.ok(await evaluate("songSeek.disabled && $('playSong').disabled"));
+  assert.ok(await evaluate("songSeek.disabled && $('playSong').disabled && $('replaySong').disabled"));
   await checkSyncOption(true, true);
   // An old server can serve the main editor without the accompanying player.
   await evaluate("window.savedPreview=createChartPreview; createChartPreview=undefined");
@@ -797,7 +835,8 @@ async function test() {
   await testChartShortcut(false);
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && !songSeek.disabled");
-  assert.ok(await evaluate("!edit.source && songSeek.max > 5.9"));
+  assert.ok(await evaluate("!edit.source && songSeek.max > 5.9 && !$('music').matches(':disabled')"));
+  assert.ok(await evaluate("$('playCut').disabled && $('replayCut').disabled && $('fade').disabled && $('render').disabled"));
   await checkSyncOption(true);
   await clickButton("music");
   await checkMovieDates(3);
@@ -808,8 +847,14 @@ async function test() {
   await seekSong(1.1);
   assert.ok(await evaluate("!audio.paused && Math.abs(audio.currentTime-1.1)<0.5"));
   await evaluate("$('playSong').click()");
-  await waitFor("audio.paused");
-  await evaluate("$('playSong').click(); dialog.close()");
+  await waitFor("audio.paused && $('playSong').title==='Play song'");
+  const paused = await evaluate("audio.currentTime");
+  await clickButton("playSong");
+  await waitFor("!audio.paused && !audio.seeking");
+  assert.ok(Math.abs(await evaluate("audio.currentTime") - paused) < .7);
+  await clickButton("replaySong");
+  await waitFor("!audio.paused && audio.currentTime<.7");
+  await evaluate("dialog.close()");
   await waitFor("!edit && audio.paused && !audio.hasAttribute('src')");
   await evaluate("$('each').click()");
   await waitFor("rows.length===3 && document.querySelectorAll('.art img').length===3 && [...document.images].every(i=>i.naturalWidth)");
@@ -838,9 +883,9 @@ async function test() {
   }
   await checkSyncOption(false);
   await clickButton("music");
-  await clickButton("play");
+  await clickButton("playCut");
   await waitFor("!audio.paused && !video.paused && audio.currentTime>.1");
-  await clickButton("play");
+  await clickButton("playCut");
   await clickButton("music");
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy && video.readyState>=2");
@@ -857,16 +902,14 @@ async function test() {
   await waitFor("!video.seeking");
   await evaluate("$('to').click()");
   assert.deepEqual(await evaluate("[start(),end()]"), [2.4, 5.7]);
-  await evaluate("$('play').click()");
-  await waitFor("!audio.paused && audio.currentTime>0.1");
+  await testCutControls();
   await seekSong(1.3);
   await waitFor("!audio.paused && audio.currentTime>=1.3 && Math.abs(video.currentTime-audio.currentTime-2.65)<0.2");
   assert.deepEqual(await evaluate("[start(),end()]"), [2.4, 5.7]);
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy");
   assert.ok(await evaluate("Math.abs(edit.cut.duration-3.3)<0.1"));
-  await evaluate("$('play').click()");
-  await waitFor("!audio.paused && audio.currentTime<1");
+  await testCutControls();
   await seekSong(1.5);
   await waitFor("!audio.paused && audio.currentTime>=1.5 && Math.abs(video.currentTime-audio.currentTime-0.25)<0.2");
   await seekSong(4.5);

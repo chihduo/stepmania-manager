@@ -354,7 +354,8 @@ function startVideoEditor(session) {
   $("matches").replaceChildren();
   updateSearchControls();
   $("undo").hidden = $("review").hidden = true;
-  $("trim").disabled = $("play").disabled = true;
+  $("trim").disabled = $("fade").disabled = true;
+  $("playCut").disabled = $("replayCut").disabled = true;
   $("sourceLabel").textContent = $("length").textContent = "";
   $("intro").hidden = false;
   $("clock").textContent = "0:00.0";
@@ -403,7 +404,7 @@ function stopCut() {
   if (synced()) releaseSong();
   video.pause();
   if (edit) edit.playing = null;
-  $("play").textContent = "▶  Play cut";
+  updateCutButton();
 }
 
 // Leave the local media elements and trim controls mounted while YouTube plays.
@@ -550,7 +551,7 @@ function loadSource(action, args, label, button) {
     session.previewCut = false;
     for (const el of document.querySelectorAll(".source")) el.classList.toggle("on", el === button);
     $("intro").hidden = true;
-    $("trim").disabled = false;
+    $("trim").disabled = $("fade").disabled = false;
     $("sourceLabel").textContent = label + " · " + source.width + " × " + source.height + " · " + time(source.duration);
     video.src = "media/" + source.preview;
     video.muted = true;
@@ -707,7 +708,7 @@ function changed(endpoint) {
   $("out").value = b;
   const ok = valid();
   $("render").disabled = !ok || edit.busy;
-  $("play").disabled = !ok;
+  $("playCut").disabled = $("replayCut").disabled = !ok;
   const difference = edit.detail.duration - (b - a);
   $("length").textContent = ok ?
     time(b-a) + " selected  ·  " + (difference > 0.1 ? difference.toFixed(1) + " s shorter than the song" :
@@ -730,17 +731,27 @@ for (const [id,slider,mark] of [["start","in","from"],["end","out","to"]]) {
   };
 }
 
+function updatePlayButton(button, subject, playing) {
+  const label = (playing ? "Pause " : "Play ") + subject;
+  if (button.title === label) return;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.querySelector(".action").setAttribute("href", playing ? "#pauseIcon" : "#playIcon");
+}
+function updateCutButton() {
+  updatePlayButton($("playCut"), "cut", edit?.playing === "cut" && !video.paused);
+}
 const songSeek = $("songSeek");
 function updateSongBar() {
   const ready = edit?.detail.audio && !audio.error && Number.isFinite(audio.duration) && audio.duration > 0;
   const position = ready ? audio.currentTime : 0;
-  syncToggle.disabled = songSeek.disabled = $("playSong").disabled = !ready;
+  syncToggle.disabled = songSeek.disabled = $("playSong").disabled = $("replaySong").disabled = !ready;
   $("syncOption").title = ready ? "" : "Sync requires local song audio.";
   songSeek.max = ready ? audio.duration : 0;
   songSeek.value = position;
   $("songClock").textContent = time(position) + " / " + (ready ? time(audio.duration) : "—");
   songSeek.setAttribute("aria-valuetext", $("songClock").textContent);
-  $("playSong").textContent = audio.paused ? "▶ Play song" : "Ⅱ Pause song";
+  updatePlayButton($("playSong"), "song", !audio.paused);
 }
 for (const event of ["loadedmetadata", "durationchange", "timeupdate", "play", "pause", "ended", "error"])
   audio.addEventListener(event, updateSongBar);
@@ -772,12 +783,17 @@ function syncVideo() {
   playCut(target);
   return true;
 }
-$("playSong").onclick = () => {
-  const paused = audio.paused;
+function startSong(replay) {
   if (synced()) stopCut();
-  if (!paused) audio.pause();
-  else if (!syncVideo()) playSong();
+  if (replay) audio.currentTime = 0;
+  if (!syncVideo()) playSong();
+}
+$("playSong").onclick = () => {
+  if (audio.paused) return startSong(false);
+  if (synced()) video.pause();
+  audio.pause();
 };
+$("replaySong").onclick = () => startSong(true);
 // With a negative chart offset the song can start before the first frame.
 // Join it once the song position reaches the selected video range.
 audio.ontimeupdate = () => {
@@ -809,26 +825,36 @@ function syncMusic() {
   if (audio.paused) playSong();
 }
 syncToggle.onchange = () => {
-  if (edit.playing) {
-    if (syncToggle.checked) syncMusic();
-    else releaseSong();
-  } else if (!audio.paused) syncVideo();
+  if (syncToggle.checked) {
+    if (video.paused && !audio.paused) startSong(false);
+    else syncMusic();
+  } else if (edit.playing) releaseSong();
 };
 async function playCut(position) {
-  if (syncEnabled()) audio.pause();
+  if (syncEnabled()) {
+    audio.pause();
+    audio.currentTime = Math.max(0, Math.min(audio.duration, position - songOrigin()));
+  }
   video.muted = true;
   video.currentTime = position;
   edit.playing = "cut";
-  $("play").textContent = "■  Stop cut";
   try {
     await video.play();
+    updateCutButton();
   } catch (e) {
     if (e.name === "AbortError") return;
     stopCut();
     warn(e.message);
   }
 }
-$("play").onclick = () => edit.playing === "cut" ? stopCut() : playCut(cutStart());
+$("playCut").onclick = () => {
+  // A pause keeps the active cut. Reaching its end or changing the trim clears it.
+  const resume = edit.playing === "cut" && !video.ended;
+  if (resume && !video.paused) return video.pause();
+  playCut(resume ? video.currentTime : cutStart());
+};
+$("replayCut").onclick = () => playCut(cutStart());
+video.onplay = updateCutButton;
 // The video's own play button can preview the whole source beyond the trim.
 video.onplaying = () => {
   if (!edit?.source || video.paused) return;
@@ -843,6 +869,7 @@ video.onpause = () => {
   if (!video.paused) return;
   if (synced()) releaseSong();
   if (edit?.playing === "source") edit.playing = null;
+  updateCutButton();
 };
 video.onended = () => { if (edit?.playing) stopCut(); };
 video.ontimeupdate = () => {
