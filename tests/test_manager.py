@@ -1,5 +1,6 @@
 """Run from VideoManager with python3 -m unittest discover -s tests."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -509,6 +510,66 @@ class Library(unittest.TestCase):
         req = urllib.request.Request(url + "media/" + key, headers={"Range": "bytes=1-2"})
         with urllib.request.urlopen(req) as reply:
             self.assertEqual((reply.status, reply.read()), (206, b"ou"))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_full_local_video_and_undo_without_encoding(self):
+        # An upload loses its filename extension. Use stream metadata and keep
+        # the last fraction of a second even though the trim controls use tenths.
+        file = self.cache / "local.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=s=160x90:r=25:d=1.24", "-c:v", "libx264", file], check=True)
+        app = manager.Manager(self.game, self.cache, False)
+        with app.scan_lock:
+            song = next(iter(app.catalog.items.values()))
+        before = snapshot(self.folder)
+        data = dict(song=song["id"], stamp=song["stamp"], source="local.mp4")
+        with mock.patch("media.run", wraps=media.run) as run:
+            original = file.read_bytes()
+            source = app.upload(io.BytesIO(original), len(original))
+            self.assertEqual(source["direct"], "copy")
+            clip = app.command("prepare-local", dict(data, key=source["key"]))
+            self.assertEqual(clip["clip"], source["key"])
+            self.assertFalse(any("-c:v" in call.args[0] for call in run.call_args_list))
+        updated = app.command("install", dict(data, confirm=True, ref=clip["ref"]))
+        self.assertEqual((self.folder / updated["video"]).read_bytes(), original)
+        details = install.latest(app.catalog, updated)[1]["details"]
+        self.assertEqual((details["start"], details["end"], details["fade"]), (0, 1.24, False))
+        restored = app.command("undo", dict(data, confirm=True, stamp=updated["stamp"]))
+        self.assertEqual(snapshot(self.folder), before)
+        data["stamp"] = restored["stamp"]
+        with self.assertRaisesRegex(ValueError, "Select a local video"):
+            app.command("prepare-local", dict(data, key=app.media.register(file)))
+        app.media.resolve(source["key"]).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "changed or expired"):
+            app.command("prepare-local", dict(data, key=source["key"]))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_local_audio_removal_preserves_every_video_packet(self):
+        def video_hash(file):
+            return subprocess.check_output(["ffmpeg", "-v", "error", "-i", file, "-map", "0:v:0",
+                                            "-c:v", "copy", "-f", "hash", "-hash", "sha256", "-"])
+
+        video = self.folder / "pack.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1",
+                        "-f", "lavfi", "-i", "anullsrc=r=8000:d=1", "-c:v", "libx264", "-c:a", "aac", video],
+                       check=True)
+        app = manager.Manager(self.game, self.cache, False)
+        with app.scan_lock:
+            song = next(iter(app.catalog.items.values()))
+        data = dict(song=song["id"], stamp=song["stamp"])
+        with mock.patch("media.run", wraps=media.run) as run:
+            source = app.command("local", dict(data, index=0))
+            self.assertEqual(source["direct"], "remux")
+            clip = app.command("prepare-local", dict(data, key=source["key"]))
+            commands = [c.args[0] for c in run.call_args_list if "-c:v" in c.args[0]]
+            self.assertEqual([c[c.index("-c:v")+1] for c in commands], ["copy"])
+        result = app.media.resolve(clip["clip"])
+        self.assertTrue(media.probe(video)["audio"])
+        self.assertFalse(media.probe(result)["audio"])
+        self.assertEqual(video_hash(video), video_hash(result))
+        self.assertIsNone(app.media.source(video)["direct"])
+        with self.assertRaisesRegex(ValueError, "song changed"):
+            app.command("prepare-local", dict(data, key=source["key"], stamp="old"))
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
     def test_real_thumbnail_and_cut(self):

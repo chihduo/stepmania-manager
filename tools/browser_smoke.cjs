@@ -78,14 +78,48 @@ async function checkSyncOption(checked, disabled = false) {
     [1, checked, disabled]);
 }
 
-async function checkInstallButton(enabled) {
+async function checkInstallButton(enabled, canExport = true) {
   // HTMLElement.click() alone would also work on a completely hidden button.
   const state = await evaluate(`(() => {
     const install = $("install"), r = install.getBoundingClientRect();
     return [document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === install,
       !install.disabled, !!$("export").getClientRects().length && !!$("export").href];
   })()`);
-  assert.deepEqual(state, [true, enabled, true], "The installation button and Save MP4 should be visible");
+  assert.deepEqual(state, [true, enabled, canExport], "The correct installation and export controls should be visible");
+}
+
+async function uploadVideo(file) {
+  const {root} = await send("DOM.getDocument");
+  const {nodeId} = await send("DOM.querySelector", {nodeId:root.nodeId, selector:"#upload"});
+  await send("DOM.setFileInputFiles", {nodeId, files:[file]});
+}
+
+async function testFullInstall() {
+  const path = require("node:path");
+  const before = dialogs.length;
+  assert.equal(await evaluate("searchLibrary('title','Test Song')"), 1);
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && edit.detail.audio");
+  const original = path.join(path.dirname(localFile), "demo.mp4");
+  await uploadVideo(original);
+  await waitFor("!edit.busy && edit.source && video.readyState>=2");
+  await checkInstallButton(true, false);
+  assert.ok(await evaluate("!edit.cut && $('install').innerText==='Install full video' && $('fade').checked && end()<edit.source.duration"));
+  await evaluate("$('start').value=.5; $('start').dispatchEvent(new Event('input'))");
+  assert.ok(await evaluate("$('review').hidden && $('install').disabled"));
+  await clickButton("reset");
+  await clickButton("install");
+  await waitFor("!edit && rows[0].kind==='Managed'");
+  const installed = path.join(path.dirname(localFile), await evaluate("rows[0].video"));
+  assert.ok(fs.readFileSync(original).equals(fs.readFileSync(installed)));
+  assert.equal(dialogs.length, before);
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && !$('undo').hidden");
+  await clickButton("undo");
+  await waitFor("!edit && rows[0].video==='demo.mp4'");
+  assert.ok(!fs.existsSync(installed));
+  assert.deepEqual(dialogs.slice(before), ["confirm"]);
+  await clickButton("clear");
 }
 
 async function testEarlyMovie() {
@@ -94,6 +128,7 @@ async function testEarlyMovie() {
   await waitFor("edit && !edit.busy && edit.detail.audio");
   await clickSelector("#current .source");
   await waitFor("!edit.busy && edit.source && video.readyState>=2");
+  assert.ok(await evaluate("!$('review').hidden && !$('install').disabled && $('install').innerText==='Install full video'"));
   await evaluate("$('start').value=1.2; $('start').dispatchEvent(new Event('input'))");
   const lead = 23 / 48 * 60 / 126 - .221;
   assert.ok(Math.abs(await evaluate("videoAt(1)") - (2.2 + lead)) < .00001);
@@ -956,6 +991,7 @@ async function test() {
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
   await testDwiInstall();
+  await testFullInstall();
   await testEarlyMovie();
   await testLegacyCharts();
   await testHoldRelease();
@@ -1042,10 +1078,9 @@ async function test() {
   await waitFor("edit.cut && !edit.busy && video.readyState>=2");
   await checkInstallButton(true);
   await independentPlayback();
-  const {root} = await send("DOM.getDocument");
-  const {nodeId} = await send("DOM.querySelector", {nodeId:root.nodeId, selector:"#upload"});
-  await send("DOM.setFileInputFiles", {nodeId, files:[localFile]});
+  await uploadVideo(localFile);
   await waitFor("!edit.busy && edit.label==='preview.avi' && video.readyState>=2");
+  assert.ok(await evaluate("$('review').hidden && $('install').disabled && !$('render').disabled"));
   await checkSyncOption(false);
   await clickButton("music");
   await evaluate("video.currentTime=2.4");

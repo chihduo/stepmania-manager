@@ -165,8 +165,10 @@ For synchronized playback, **Play cut** uses the song offset. When the chart sta
 
 ## Install or undo one song
 
-1. Close StepMania and any tools writing to the song folder. Click **Prepare MP4** and review the finished clip, folder and active chart.
-2. Click **Install for this song** to apply the video to every difficulty. If installation is disabled, the panel explains why. **Save MP4** still downloads the cut.
+1. Close StepMania and any tools writing to the song folder. Check the song folder and active chart.
+2. Choose how to install the background for every difficulty.
+   - **Whole local video** — Pick a file with **Choose a local video** or select a movie under **Current background**. Click **Install full video** to keep the entire video at its original quality and frame rate. This skips the suggested trim and fade. Studio checks the file and removes any audio without re-encoding the video. The shortcut supports H.264 video in yuv420p up to 1920 × 1080. **Use default** brings it back after a custom trim.
+   - **Edited clip, other formats or YouTube** — Set the range and fade, click **Prepare MP4**, review the result and click **Install for this song**. If installation is disabled, the panel explains why. **Save MP4** still downloads the prepared clip.
 3. Use **Reload Songs/Courses** in StepMania. If the old video persists, check Fast Load and the game's static or random background options.
 4. To revert, close StepMania, reopen the song, choose **Undo last installation** and confirm. You can undo earlier installations in turn.
 

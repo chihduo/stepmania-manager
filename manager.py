@@ -129,7 +129,7 @@ class Manager:
                     remaining -= len(chunk)
             name = "upload-" + install.hash_file(staged) + ".video"
             file = self.media.cached(name, lambda dest: os.replace(staged, dest))
-        return self.media.source(file)
+        return self.media.source(file, local=True)
 
     def command(self, action, data):
         if action == "rescan":
@@ -147,7 +147,7 @@ class Manager:
         song = self.song(data["song"])
         # An editor opened from the previous snapshot may still be showing
         # different files at these movie or chart indices after a refresh.
-        if (action in ("charts", "chart", "local", "detail", "render")
+        if (action in ("charts", "chart", "local", "detail", "render", "prepare-local")
                 and "stamp" in data and data["stamp"] != song["stamp"]):
             raise ValueError("This song changed. Reopen it to use the latest files.")
         folder = self.catalog.folder(song)
@@ -186,11 +186,20 @@ class Manager:
             return self.media.source(self.media.download(video_id(data["url"])))
         if action == "local":
             name = song["movies"][int(data["index"])]
-            return self.media.source(local_file(folder, name))
-        if action == "render":
+            return self.media.source(local_file(folder, name), local=True)
+        if action in ("render", "prepare-local"):
             key = data["key"]
-            start, end, fade = float(data["start"]), float(data["end"]), bool(data["fade"])
-            result = self.media.render(key, start, end, fade)
+            if action == "prepare-local":
+                file = self.media.resolve(key)
+                uploaded = file.parent == self.media.cache and re.fullmatch(r"upload-[0-9a-f]{64}\.video", file.name)
+                installed = file.parent == folder and file.name in song["movies"]
+                if not (uploaded or installed):
+                    raise ValueError("Select a local video for this song first.")
+                result = self.media.full_video(key)
+                start, end, fade = 0, result["duration"], False
+            else:
+                start, end, fade = float(data["start"]), float(data["end"]), bool(data["fade"])
+                result = self.media.render(key, start, end, fade)
             ref = secrets.token_hex(16)
             self.clips[ref] = (song["id"], song["stamp"], result["clip"],
                                dict(start=start, end=end, fade=fade, downloaded=data.get("downloaded") is True,

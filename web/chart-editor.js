@@ -246,6 +246,7 @@ function createChartEditor() {
       request("detail", {song:session.song.id, stamp:session.song.stamp}).then(detail => {
         if (session !== edit || session.song.stamp !== result.song.stamp) return;
         session.detail = detail;
+        updateReview(session);
         warn("");
         updateVideoUndo(detail.backup);
       }).catch(error => { if (session === edit) warn(error.message); });

@@ -292,6 +292,7 @@ async function task(message, work, write = false) {
   warn("");
   status(message, true);
   $("close").disabled = write;
+  if (write) $("trim").disabled = $("fade").disabled = true;
   for (const id of ["render", "install", "undo", "upload", "loadMore"]) $(id).disabled = true;
   try {
     const summary = await work(session);
@@ -305,7 +306,8 @@ async function task(message, work, write = false) {
     if (session === edit) {
       session.busy = session.writing = false;
       for (const id of ["close", "undo", "upload", "loadMore"]) $(id).disabled = false;
-      $("install").disabled = !session.cut || !!installBlock(session);
+      if (write) $("trim").disabled = $("fade").disabled = !session.source;
+      updateReview(session);
       $("render").disabled = !valid();
     }
   }
@@ -565,6 +567,11 @@ function loadSource(action, args, label, button) {
     for (const field of ["in","out","start","end"]) $(field).max = Math.floor(10 * source.duration) / 10;
     resetTrim();
     if (window.innerWidth < 731) document.querySelector(".player").scrollIntoView();
+    else if (action === "upload" && source.direct) $("review").scrollIntoView({block:"nearest"});
+    if (source.direct && !installBlock(session))
+      return "Close StepMania to install the full video. Use Prepare MP4 to apply the trim and fade settings.";
+    if (action !== "youtube" && !source.direct)
+      return "This format needs conversion. Use Prepare MP4 to create a compatible video.";
     return "Scrub the movie, then use Set here for either endpoint. Times are in seconds.";
   });
 }
@@ -696,10 +703,13 @@ const start = () => $("start").valueAsNumber, end = () => $("end").valueAsNumber
 function valid() {
   return !!edit?.source && start() >= 0 && end() <= edit.source.duration && end() - start() >= 0.099999;
 }
+function defaultEnd(session) {
+  const target = session.detail.duration ? session.detail.duration + 2 : session.source.duration;
+  return Math.floor(10 * Math.min(target, session.source.duration)) / 10;
+}
 function resetTrim() {
   $("start").value = 0;
-  const target = edit.detail.duration ? edit.detail.duration + 2 : edit.source.duration;
-  $("end").value = Math.floor(10 * Math.min(target, edit.source.duration)) / 10;
+  $("end").value = defaultEnd(edit);
   changed("start");
 }
 function changed(endpoint) {
@@ -709,8 +719,7 @@ function changed(endpoint) {
     video.src = "media/" + edit.source.preview;
   }
   edit.cut = null;
-  $("review").hidden = true;
-  $("install").disabled = true;
+  updateReview(edit);
   const a = start(), b = end(), duration = edit.source.duration;
   $("in").value = a;
   $("out").value = b;
@@ -910,6 +919,28 @@ function installSummary(song) {
     " and updates the background for every difficulty." + timing + " The original movie stays in place.";
 }
 
+function updateReview(session) {
+  const {cut, source} = session;
+  // Keep the shortcut separate from a custom trim. Use default brings it back.
+  const full = source?.direct && start() === 0 &&
+    (end() === defaultEnd(session) || end() === Number($("end").max));
+  const block = installBlock(session);
+  $("review").hidden = !cut && !full;
+  $("install").disabled = session.busy || $("review").hidden || !!block;
+  if ($("review").hidden) return;
+  $("install").textContent = cut ? "Install for this song" : "Install full video";
+  $("export").hidden = !cut;
+  if (cut) $("export").href = "export/" + cut.clip;
+  else $("export").removeAttribute("href");
+  $("review").classList.toggle("blocked", !!block);
+  const summary = cut ?
+    "Verified MP4 · " + time(cut.duration) + " · " + (cut.size / 1048576).toFixed(1) + " MiB · " :
+    "Full video · " + time(source.duration) + " · No trim, fade or re-encoding. " +
+    (source.audio ? "Audio will be removed. " : "");
+  const unavailable = cut ? "Export only. " : "Use Prepare MP4 to export a copy. ";
+  $("change").textContent = summary + (block ? unavailable + block : installSummary(session.song));
+}
+
 $("render").onclick = () => task("Encoding and verifying a silent MP4…", async session => {
   stopCut();
   const data = {song:session.song.id,stamp:session.song.stamp,key:session.source.key,start:start(),end:end(),
@@ -920,17 +951,11 @@ $("render").onclick = () => task("Encoding and verifying a silent MP4…", async
     return "The trim changed during encoding. Prepare the new cut to review it.";
   session.cut = result;
   session.previewCut = true;
-  $("review").hidden = false;
-  $("export").href = "export/" + result.clip;
-  const block = installBlock(session);
-  $("review").classList.toggle("blocked", !!block);
-  const message = block ? "Export only. " + block : installSummary(session.song);
-  $("change").textContent = "Verified MP4 · " + time(result.duration) + " · " + (result.size / 1048576).toFixed(1) +
-    " MiB · " + message;
+  updateReview(session);
   video.src = "media/" + result.clip;
   video.muted = true;
   $("review").scrollIntoView({block:"nearest"});
-  if (block) return "Installation unavailable. Use Save MP4 to download the finished cut.";
+  if (installBlock(session)) return "Installation unavailable. Use Save MP4 to download the finished cut.";
   return "The player now shows the finished cut. Close StepMania before installing.";
 });
 function writeSong(action) {
@@ -943,11 +968,21 @@ function writeSong(action) {
         "Remove the installed video and leave the DWI file unchanged?");
     if (!confirm(description + "\n" + s.path + "\n\nClose StepMania before continuing.")) return;
   }
-  task("Verifying and updating this song…", async session => {
+  const full = action === "install" && !edit.cut;
+  task(full ? "Checking the full video without re-encoding…" : "Verifying and updating this song…", async session => {
     closeYouTubePreview();
     stopCut();
     audio.pause();
-    const updated = await request(action, {song:s.id,stamp:s.stamp,ref:session.cut?.ref,confirm:true});
+    const target = {song:s.id, stamp:s.stamp};
+    let ref = session.cut?.ref;
+    if (full) {
+      const original = await request("prepare-local", {...target, key:session.source.key,
+        source:session.label, downloaded:session.downloaded});
+      if (edit !== session) return;
+      ref = original.ref;
+      status("Installing the full video…", true);
+    }
+    const updated = await request(action, {...target, ref, confirm:true});
     songs = songs.map(item => item.id === s.id ? updated : item);
     filter(false);
     dialog.close();

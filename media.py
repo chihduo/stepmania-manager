@@ -43,7 +43,8 @@ def run(args, timeout=60):
 
 def probe(file):
     data = json.loads(run(["ffprobe", "-v", "error", *INPUT, "-print_format", "json",
-                           "-show_entries", "stream=codec_name,codec_type,width,height,pix_fmt,duration:format=duration,format_name",
+                           "-show_entries", ("stream=codec_name,codec_type,width,height,pix_fmt,duration:"
+                            "stream_disposition=attached_pic:format=duration,format_name:format_tags=major_brand"),
                            file], timeout=20))
     streams = data.get("streams", [])
     video = next((s for s in streams if s["codec_type"] == "video"), {})
@@ -53,7 +54,20 @@ def probe(file):
         raise ValueError("Could not determine media length.")
     return dict(duration=seconds, width=video.get("width"), height=video.get("height"),
                 codec=video.get("codec_name"), pix=video.get("pix_fmt"), format=fmt.get("format_name"),
-                audio=any(s["codec_type"] == "audio" for s in streams))
+                audio=any(s["codec_type"] == "audio" for s in streams),
+                attached=bool(video.get("disposition", {}).get("attached_pic")),
+                single_stream=len(streams) == 1, brand=fmt.get("tags", {}).get("major_brand", ""))
+
+
+def local_mode(meta):
+    """Keep compatible H.264 frames at the original frame rate and resolution."""
+    if (meta["codec"] != "h264" or meta["pix"] != "yuv420p" or meta["attached"]
+            or not 0 < (meta["width"] or 0) <= 1920 or not 0 < (meta["height"] or 0) <= 1080):
+        return None
+    if ("mp4" in meta["format"] and meta["brand"].lower().startswith(("iso", "mp4", "avc1"))
+            and meta["single_stream"] and not meta["audio"]):
+        return "copy"
+    return "remux"
 
 
 def identity(file):
@@ -214,7 +228,16 @@ class Media:
         proxy = file if suffix(file.name) == ".mp3" else self.cached("song-" + identity(file) + ".mp3", create)
         return {"duration": meta["duration"], "audio": self.register(proxy)}
 
-    def source(self, file):
+    def silent_copy(self, key):
+        """Wrap the first video stream in MP4 without decoding or encoding it."""
+        def create(out):
+            with SLOTS:
+                run([*FF, *INPUT, "-i", self.resolve(key), "-map", "0:v:0", "-c:v", "copy",
+                     "-an", "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart", out],
+                    timeout=600)
+        return self.cached("cut-stream-" + key + ".mp4", create)
+
+    def source(self, file, *, local=False):
         with SLOTS:
             meta = probe(file)
         if not meta["width"]:
@@ -225,9 +248,35 @@ class Media:
                 run([*FF, *INPUT, "-i", file, "-an", "-map", "0:v:0", "-vf", scale(540),
                      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "3",
                      "-preset", "ultrafast", "-crf", "24", "-movflags", "+faststart", out], timeout=600)
+        direct = local_mode(meta) if local else None
         if not (meta["codec"] == "h264" and meta["pix"] == "yuv420p" and "mp4" in meta["format"]):
-            file = self.cached("preview-" + key + ".mp4", create)
-        return {**meta, "key": key, "preview": self.register(file)}
+            if direct:
+                try:
+                    file = self.silent_copy(key)
+                except (OSError, ValueError):
+                    direct = None
+            if not direct:
+                file = self.cached("preview-" + key + ".mp4", create)
+        return {**meta, "key": key, "preview": self.register(file), "direct": direct}
+
+    def full_video(self, key):
+        """Verify the original or a video-only copy, never a browser preview."""
+        source = self.resolve(key)
+        with SLOTS:
+            original = probe(source)
+        mode = local_mode(original)
+        if not mode:
+            raise ValueError("This video needs conversion. Use Prepare MP4.")
+        out = source if mode == "copy" else self.silent_copy(key)
+        clip = self.register(out)
+        with SLOTS:
+            meta = original if mode == "copy" else probe(out)
+            if (local_mode(meta) != "copy" or abs(meta["duration"] - original["duration"]) > 0.12):
+                raise ValueError("Could not verify the full video. Use Prepare MP4.")
+            # Check decodability as for a rendered cut. No video is written here.
+            run([*FF, "-xerror", *INPUT, "-i", out, "-map", "0:v:0", "-f", "null", "-"], timeout=600)
+        self.resolve(key)
+        return dict(clip=clip, duration=meta["duration"], size=out.stat().st_size, mode=mode)
 
     def download(self, key):
         if not VIDEO_ID.fullmatch(key):
