@@ -1,6 +1,7 @@
 // The field scrolls at a constant speed in song seconds. Holds are drawn in a
 // separate pass so a long trail never covers the next note in that column.
 const dance = [-90, 180, 0, 90];
+const solo = [-90, -45, 180, 0, 45, 90]; // Left, UpLeft, Down, Up, UpRight, Right
 const pump = [-135, -45, null, 45, 135];
 const pumpColors = ["#70bbff", "#ff778d", "#ffdb69", "#ff778d", "#70bbff"];
 
@@ -25,7 +26,7 @@ class Field {
     this.center = new Path2D("M-.2 -.4 H.2 L.4 -.2 V.2 L.2 .4 H-.2 L-.4 .2 V-.2 Z");
     this.mine = new Path2D("M0 -.44 L.1 -.18 L.35 -.31 L.2 -.05 L.46 .11 L.16 .15 L.2 .43 L0 .24 L-.2 .43 L-.16 .15 L-.46 .11 L-.2 -.05 L-.35 -.31 L-.1 -.18 Z");
     this.timing = timing;
-    this.angles = chart.layout.startsWith("pump") ? pump : dance;
+    this.angles = chart.layout === "dance-solo" ? solo : chart.layout.startsWith("pump") ? pump : dance;
     this.count = this.angles.length * (chart.layout.endsWith("double") ? 2 : 1);
     let through = -Infinity;
     this.notes = chart.notes.map(note => {

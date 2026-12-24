@@ -321,14 +321,18 @@ async function testVideoSearch() {
   assert.ok(await evaluate("$('matches').querySelector('button').title.includes('1920 × 1080') && !edit.busy"));
   assert.deepEqual(await evaluate("Array.from(firstResult.querySelectorAll('b, small'), el => el.textContent)"),
     [title, "1:30.0 · Check artist · Alternate version · " + channel]);
+  const [originalWidth, originalHeight] = await evaluate("[innerWidth, innerHeight]");
   for (const width of [1200, 768, 375]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:780, deviceScaleFactor:1, mobile:false});
+    await waitFor("innerWidth===" + width + " && innerHeight===780");
     assert.ok(await evaluate(`[...firstResult.querySelectorAll('b, small, .quality')].every(el =>
       el.clientWidth>0 && el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight &&
       el.getBoundingClientRect().right<=firstResult.querySelector('.previewButton').getBoundingClientRect().left)`),
       "Full video details should fit beside the icon at width " + width);
   }
   await send("Emulation.clearDeviceMetricsOverride");
+  // Chrome can acknowledge the reset while hit testing still uses the mobile viewport.
+  await waitFor("innerWidth===" + originalWidth + " && innerHeight===" + originalHeight);
   await evaluate("$('terms').value='Refined'; $('terms').dispatchEvent(new Event('input'))");
   assert.ok(await evaluate("$('matchFooter').hidden"));
   await evaluate("$('searchForm').requestSubmit()");
@@ -446,15 +450,25 @@ async function testMoveConflict() {
 }
 
 async function testLegacyCharts() {
-  for (const [number, ext, layout] of [["0002","dwi","dance-single"], ["0006","sma","pump-single"]]) {
+  for (const [number, ext, layout] of [
+    ["0002","dwi","dance-single"], ["0006","sma","pump-single"], ["0008","sm","dance-solo"]
+  ]) {
     assert.equal(await evaluate("searchLibrary('title','Fixture " + number + "')"), 1);
     await clickSelector(".chartShortcut");
     await waitFor(planned);
     assert.ok(await evaluate("$('where').textContent.endsWith('Original." + ext + "')"));
+    if (layout === "dance-solo") {
+      assert.ok(await evaluate("$('chartChoice').selectedOptions[0].text.includes('Dance Solo · Hard 14')"));
+      assert.ok(await evaluate("$('chartInfo').textContent==='7 notes' && $('coaching').textContent.includes('Pad only')"));
+      // The previous Dance Single preview already cached the four-panel skin.
+      assert.ok(await evaluate("loadedSkins.has('dance/smeditor/6') && $('chartSkin').value==='smeditor'"));
+      await evaluate("window.idlePad=$('dancer').toDataURL(); $('chartSeek').value=.8; $('chartSeek').dispatchEvent(new Event('input'))");
+      await waitFor("$('dancer').toDataURL()!==idlePad");
+    }
     await clickButton("editTab");
     await waitFor(editorReady);
     assert.equal(await evaluate(editorManager + ".loadedChart.gameType.id"), layout);
-    assert.equal(await evaluate(editorManager + ".loadedSM.timingData.getOffset()"), ext === "dwi" ? -.25 : 0);
+    assert.equal(await evaluate(editorManager + ".loadedSM.timingData.getOffset()"), ext === "sma" ? 0 : -.25);
     assert.equal(await evaluate("$('saveChart').textContent"), "Save as SSC");
     await evaluate("$('editMeter').value='6'");
     await clickButton("saveChart");
@@ -463,6 +477,8 @@ async function testLegacyCharts() {
     await clickButton("chartTab");
     await waitFor(planned);
     assert.ok(await evaluate("$('where').textContent.endsWith('Original.ssc')"));
+    if (layout === "dance-solo")
+      assert.ok(await evaluate("$('chartChoice').selectedOptions[0].text.includes('Dance Solo · Hard 6') && $('chartInfo').textContent==='7 notes'"));
     await clickButton("editTab");
     await waitFor(editorReady);
     await clickButton("undoChart");

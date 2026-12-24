@@ -175,13 +175,13 @@ function createSyncCheck(seek) {
 }
 
 function fillChartChoice(choice, charts) {
-  if (!charts.length) throw Error("No supported charts here. Choose SSC, SMA, SM or DWI with Dance or Pump Single or Double steps.");
+  if (!charts.length) throw Error("No supported charts here. Choose Dance Single, Solo or Double, or Pump Single or Double in an SSC, SMA, SM or DWI file.");
   const files = new Set(charts.map(chart => chart.file));
   for (const file of files) {
     const group = node("optgroup");
     group.label = file;
     const options = charts.filter(chart => chart.file === file);
-    const order = ["dance-single", "dance-double", "pump-single", "pump-double"];
+    const order = ["dance-single", "dance-solo", "dance-double", "pump-single", "pump-double"];
     options.sort((a,b) => order.indexOf(a.layout) - order.indexOf(b.layout) || Number(a.meter) - Number(b.meter));
     for (const chart of options) {
       const layout = chart.layout.split("-").map(s => s[0].toUpperCase() + s.slice(1)).join(" ");
@@ -215,7 +215,7 @@ function createChartPreview() {
     skinChoice.disabled = true;
     let source = preferredSkin, skin = null;
     while (source !== "simple") {
-      skin = await loadNoteskin(game, source);
+      skin = await loadNoteskin(game, source, field.angles);
       if (current !== p || field !== p.field) return;
       if (skin) break;
       unavailable.add(game + "/" + source);
@@ -497,7 +497,7 @@ function createChartPreview() {
           showMoves(conflict);
           if (!ready) return fail("The first step requires an excluded move.");
           p.ready = true;
-          if (!conflict) $("fastSteps").textContent = fastSteps === 1 ? "1 fast step" : pretty(fastSteps) + " fast steps";
+          if (!conflict && !data.plan.padOnly) $("fastSteps").textContent = fastSteps === 1 ? "1 fast step" : pretty(fastSteps) + " fast steps";
         } else {
           p.pending = false;
           $("danceStatus").textContent = "";

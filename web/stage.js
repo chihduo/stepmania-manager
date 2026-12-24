@@ -2,8 +2,9 @@
 // also works in browsers with hardware acceleration disabled. Coordinates and
 // light direction follow the game's FootnotesDancer camera.
 export class Stage {
-  constructor(geometry, double) {
+  constructor(geometry, double, padOnly = false) {
     this.double = double;
+    this.padOnly = padOnly;
     this.meshes = geometry.map(([vertices, triangles, column]) => ({
       column,
       vertices:new Float32Array(vertices), triangles:new Uint32Array(triangles),
@@ -24,8 +25,10 @@ export class Stage {
     this.depth.fill(-Infinity);
     const ca = Math.cos(azimuth), sa = Math.sin(azimuth);
     const ce = Math.cos(elevation), se = Math.sin(elevation);
-    const scale = zoom * Math.min(height * (this.double ? .43 : .49), width / (this.double ? 2.95 : 2.1));
-    const centerY = height * (this.double ? .67 : .715);
+    const scale = zoom * (this.padOnly
+      ? Math.min(height / 1.2, width / (this.double ? 2.3 : 1.5))
+      : Math.min(height * (this.double ? .43 : .49), width / (this.double ? 2.95 : 2.1)));
+    const centerY = height * (this.padOnly ? .5 : this.double ? .67 : .715);
     this.meshes.forEach(({vertices:v, triangles:t, projected:p, column}, index) => {
       const m = pose.subarray(20 * index, 20 * index + 20);
       if (!m[19]) return;

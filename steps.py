@@ -7,7 +7,7 @@ import legacy
 from catalog import MUSIC, decode, local_file, read_chart, suffix
 
 
-LANES = {"dance-single": 4, "dance-double": 8, "pump-single": 5, "pump-double": 10}
+LANES = {"dance-single": 4, "dance-solo": 6, "dance-double": 8, "pump-single": 5, "pump-double": 10}
 HEADS = {"1": "Tap", "2": "Hold", "4": "Roll", "L": "Lift", "M": "Mine", "A": "Tap", "F": "Fake"}
 ROWS = 48  # StepMania rows per beat
 
@@ -60,7 +60,12 @@ def options(folder, song, key=None):
             continue
         for part, (tags, data) in enumerate(sections(raw)):
             layout = tags.get("STEPSTYPE", "").lower()
-            if layout not in LANES or not data:
+            if not layout or not data:
+                continue
+            if layout not in LANES:
+                # Distinguish a recognized simfile from a missing chart, but
+                # still offer every usable difficulty from the other files.
+                error = error or f"Found {name}, but Studio does not support the {layout[:48]} layout."
                 continue
             choice = dict(key=f"{index}/{part}", file=name, layout=layout,
                           difficulty=tags.get("DIFFICULTY", ""), meter=tags.get("METER", ""),

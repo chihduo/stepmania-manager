@@ -9,7 +9,7 @@ onmessage = ({data}) => {
       const {chart} = data;
       const timing = chartTiming(chart.points);
       const plan = Footnotes.prepare(chart, timing.seconds, timing.beat, data.footing);
-      if (plan.ready) stage = new Stage(Footnotes.geometry(), chart.layout.endsWith("double"));
+      if (plan.ready) stage = new Stage(Footnotes.geometry(), chart.layout.endsWith("double"), plan.padOnly);
       postMessage({plan});
       return;
     }

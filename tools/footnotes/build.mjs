@@ -30,6 +30,15 @@ await require("esbuild").build({
       build.onResolve({filter: /^three$/}, () => ({path: "three", namespace: "native"}))
       build.onResolve({filter: /^three-core$/}, () => ({path: core}))
       build.onResolve({filter: /^native-renderer$/}, () => ({path: path.join(here, "renderer.js")}))
+      build.onLoad({filter: /[/\\]dancer[/\\]DancerMotion\.ts$/}, args => {
+        // Footnotes' fast-step hints normally repeat four labels for Dance.
+        const source = fs.readFileSync(args.path, "utf8")
+        const start = "function panelLabel(layout: StageLayout, column: number) {"
+        if (source.split(start).length !== 2)
+          throw new Error("Review Solo panel labels against the updated Footnotes motion code.")
+        const solo = '  if (layout.name === "dance-solo") return "←↖↓↑↗→"[column]'
+        return {contents: source.replace(start, start + "\n" + solo), loader: "ts", resolveDir: path.dirname(args.path)}
+      })
       build.onLoad({filter: /[/\\]parity[/\\]ParityInternals\.ts$/}, args => {
         let source = fs.readFileSync(args.path, "utf8").replace(/\r\n/g, "\n")
         // Each worker builds just one graph. Skip incremental editor

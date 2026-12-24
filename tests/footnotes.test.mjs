@@ -15,8 +15,8 @@ function song(rows, layout = "dance-single") {
   return { layout, notes, rate: 1, end: seconds(rows.length) + 2 }
 }
 
-test("all four styles plan Dance and Pump singles and doubles", () => {
-  for (const layout of ["dance-single", "dance-double", "pump-single", "pump-double"]) {
+test("all four styles plan Dance and Pump layouts, including Solo", () => {
+  for (const layout of ["dance-single", "dance-solo", "dance-double", "pump-single", "pump-double"]) {
     const chart = song([[0], [1], [2], [3], [1], [0], [1], [2], [0]], layout)
     const routes = styles.map(style => {
       const { parity } = Footnotes.planMovement(chart, seconds, beat, { style, moves: defaults })
@@ -32,11 +32,45 @@ test("all four styles plan Dance and Pump singles and doubles", () => {
 })
 
 test("every panel has one replaceable label in chart order", () => {
-  for (const [layout, count] of [["dance-single", 4], ["dance-double", 8], ["pump-single", 5], ["pump-double", 10]]) {
+  for (const [layout, count] of [["dance-single", 4], ["dance-solo", 6], ["dance-double", 8], ["pump-single", 5], ["pump-double", 10]]) {
     assert.ok(Footnotes.prepare(song([[0], [1], [2], [3]], layout), seconds, beat).ready)
     const labels = Footnotes.geometry().map(mesh => mesh[2]).filter(column => column >= 0)
     assert.deepEqual(labels, Array.from({length:count}, (_, i) => i))
   }
+})
+
+test("Solo uses the two upper diagonals and dances on all six columns", () => {
+  const chart = song([[0], [1], [2], [3], [4], [5]], "dance-solo")
+  const { layout } = Footnotes.planMovement(chart, seconds, beat)
+  assert.deepEqual(layout.layout.map(({x, y}) => [x, y]), [[-1,0], [-1,1], [0,-1], [0,1], [1,1], [1,0]])
+  const plan = Footnotes.prepare(chart, seconds, beat)
+  assert.ok(plan.ready && !plan.padOnly && !plan.conflict)
+  for (const note of chart.notes)
+    assert.ok(new Float32Array(Footnotes.sample(note.second)[0]).every(Number.isFinite))
+})
+
+test("when five panels coincide, the pad shows every contact, respects holds and supports seeking", () => {
+  const chart = song([[0, 1, 2, 4, 5], [3, 5], [0]], "dance-solo")
+  Object.assign(chart.notes[1], { type: "Hold", hold: 1.5 })
+  chart.notes[6].type = "Mine"
+  const before = structuredClone(chart.notes)
+  const plan = Footnotes.prepare(chart, seconds, beat)
+  assert.ok(plan.ready && plan.padOnly && !plan.conflict)
+  assert.equal(plan.fastSteps, undefined)
+  assert.deepEqual(chart.notes, before)
+  const labels = Footnotes.geometry().map(mesh => mesh[2])
+  assert.deepEqual(labels.filter(col => col >= 0), [0, 1, 2, 3, 4, 5])
+  function highlighted(time) {
+    const colors = new Float32Array(Footnotes.sample(time)[0])
+    // Each tile immediately precedes its arrow in the Footnotes pad.
+    return labels.filter((col, i) => col >= 0 && colors[(i - 1) * 20 + 17] > .7)
+  }
+  assert.deepEqual(highlighted(0), [0, 1, 2, 4, 5])
+  assert.deepEqual(highlighted(.52), [1, 3])
+  assert.deepEqual(highlighted(.8), [])
+  assert.deepEqual(highlighted(.4), [1])
+  assert.deepEqual(highlighted(-.1), [])
+  assert.deepEqual(highlighted(1), [0])
 })
 
 test("pad labels preserve transparent pixels and stay beneath closer geometry", () => {

@@ -106,10 +106,13 @@ class Reading(unittest.TestCase):
         self.assertIn(b"#SUBTITLE:(Mix);", doc)
         self.assertEqual(chartedit.Sheet(doc, 1, True).difficulty, "Hard")
 
-    def test_unused_layouts_are_kept(self):
+    def test_solo_is_editable_and_couple_is_preserved(self):
         source = DWI + b"#SOLO:LIGHT:5:2C80D060;#COUPLE:HEAVY:7:24000600:00402008;"
-        result = list(steps.sections(legacy.to_ssc(source, ".dwi")))
+        document = legacy.to_ssc(source, ".dwi")
+        result = list(steps.sections(document))
         self.assertEqual([tags["STEPSTYPE"] for tags, _ in result][-2:], ["dance-solo", "dance-couple"])
+        solo = chartedit.Sheet(document, len(result) - 2, True)
+        self.assertEqual((solo.layout, solo.width), ("dance-solo", 6))
         self.assertTrue(chartedit.validate_rows(result[-2][1], 6))
         self.assertTrue(chartedit.validate_rows(result[-1][1], 8))
 

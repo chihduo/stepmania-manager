@@ -44,8 +44,8 @@ class ChartTests(unittest.TestCase):
 #NOTES2:1000000000
 0000000001;
 #NOTEDATA:;
-#STEPSTYPE:dance-solo;
-#NOTES:100000;
+#STEPSTYPE:dance-couple;
+#NOTES:10000000;
 """)
         (self.folder / "B.sm").write_text(r"""
 #BPMS:0=90;
@@ -58,6 +58,34 @@ MLF00000;
 
     def load(self, key):
         return steps.preview(self.folder, self.song, key, self.media)
+
+    def test_solo_only_sm_keeps_all_six_columns(self):
+        self.song["charts"] = ["Solo.sm"]
+        (self.folder / "Solo.sm").write_text('''
+#BPMS:0=124;
+#NOTES:dance-solo::Hard:14:0,0,0,0,0:
+M0000M
+110010
+001001
+000200
+000000
+000300
+000010
+000001;
+''')
+        choice, = steps.choices(self.folder, self.song)
+        self.assertEqual((choice["layout"], choice["difficulty"], choice["meter"]),
+                         ("dance-solo", "Hard", "14"))
+        chart = self.load(choice["key"])
+        self.assertEqual([n["col"] for n in chart["notes"]], [0, 5, 0, 1, 4, 2, 5, 3, 4, 5])
+        self.assertEqual(chart["notes"][7], dict(beat=1.5, type="Hold", col=3, hold=1))
+        self.assertNotIn("autogen", chart)
+
+    def test_unsupported_layout_names_the_file_and_layout(self):
+        self.song["charts"] = ["Other.sm"]
+        (self.folder / "Other.sm").write_text("#NOTES:dance-couple::Easy:1::10000000;")
+        with self.assertRaisesRegex(ValueError, r"Other\.sm.*dance-couple"):
+            steps.choices(self.folder, self.song)
 
     def test_alternates_and_split_timing(self):
         options = steps.choices(self.folder, self.song)

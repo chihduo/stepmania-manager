@@ -76,6 +76,12 @@ def fixtures(game):
         "#OFFSET:-0.25;\n#BPMS:0r=120,768r=150;\n#TICKCOUNT:0r=2;\n"
         "#NOTES:pump-single::Medium:4:0,0,0,0,0:\n10000\n01000\n00100\n00010\n;\n")
     shutil.copyfile(fixture / "beats.wav", sma / "beats.wav")
+    solo = game / "Songs" / "Pack 08" / "Fixture 0008"
+    (solo / "Example.sm").unlink()
+    (solo / "Original.sm").write_text(
+        "#TITLE:Fixture 0008;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n#OFFSET:-0.25;\n#BPMS:0=120;\n"
+        "#NOTES:dance-solo::Hard:14:0,0,0,0,0:\n000000\n111011\n000100\n000001\n;\n")
+    shutil.copyfile(fixture / "beats.wav", solo / "beats.wav")
     return folder
 
 

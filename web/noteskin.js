@@ -21,15 +21,16 @@ const editorSheets = {
 };
 
 const loadedSkins = new Map();
-function loadNoteskin(game, source) {
-  const key = game + "/" + source;
+function loadNoteskin(game, source, angles) {
+  // Solo and Single use the same textures, but need different pad labels.
+  const key = game + "/" + source + "/" + angles.length;
   if (!loadedSkins.has(key)) {
-    loadedSkins.set(key, decodeSkin(game, source).catch(() => null));
+    loadedSkins.set(key, decodeSkin(game, source, angles).catch(() => null));
   }
   return loadedSkins.get(key);
 }
 
-async function decodeSkin(game, source) {
+async function decodeSkin(game, source, angles) {
   const editor = source === "smeditor";
   const files = editor ? editorSheets[game] : await request("noteskin/" + game);
   if (!Object.keys(files).length) return null;
@@ -40,14 +41,13 @@ async function decodeSkin(game, source) {
     await image.decode();
     images[name] = image;
   }));
-  const skin = {images, editor, pump:game === "pump"};
-  // The dancer uses static targets. Rasterize once per skin and share the
-  // same four or five labels across pads, even for Double.
+  const skin = {images, editor, pump:game === "pump", angles};
+  // Rasterize one pad of static targets. Both sides use the same labels on Double.
   const canvas = document.createElement("canvas");
   const size = canvas.width = canvas.height = 96;
   const ctx = canvas.getContext("2d", {willReadFrequently:true});
   const frame = new SkinFrame(ctx, skin, size, skin.pump ? .45 : 0, 0);
-  skin.panels = Array.from({length:skin.pump ? 5 : 4}, (_, col) => {
+  skin.panels = angles.map((_, col) => {
     ctx.clearRect(0, 0, size, size);
     frame.mark(col, size/2, size/2);
     return ctx.getImageData(0, 0, size, size);
@@ -68,6 +68,7 @@ class SkinFrame {
     this.images = skin.images;
     this.editor = skin.editor;
     this.pump = skin.pump;
+    this.angles = skin.angles;
     this.size = size;
     this.beat = beat;
     this.second = second;
@@ -85,7 +86,7 @@ class SkinFrame {
 
   mark(column, x, y, note) {
     const {ctx:c, images:a, editor, size, frame, phase} = this;
-    const col = column % (this.pump ? 5 : 4);
+    const col = column % this.angles.length;
     c.save();
     c.translate(x, y);
     if (note?.type === "Mine") {
@@ -95,7 +96,8 @@ class SkinFrame {
         this.sprite(a.mine);
       }
     } else {
-      if (!this.pump) c.rotate([1, 0, 2, -1][col] * Math.PI/2);
+      // Both Dance sheets point down. Field angles start at up.
+      if (!this.pump) c.rotate((this.angles[col] + 180) % 360 * Math.PI/180);
       else if (!editor && col > 2) c.scale(-1, 1);
       if (note?.type === "Lift" && !(editor && !this.pump)) {
         const pulse = .95 + .05*Math.cos(phase * Math.PI*2);
