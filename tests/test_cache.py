@@ -103,6 +103,22 @@ class StartupCache(unittest.TestCase):
             read.assert_called_once_with(self.chart)
         self.assertEqual(self.load().items, saved.items)
 
+    def test_update_rechecks_both_cached_centered_refusals_once(self):
+        self.chart.write_text(self.chart.read_text().replace(
+            "BGCHANGES:;", "BGCHANGES:0=movie.avi=1=0=0=1=Centered====;"))
+        saved = self.seed()
+        song = next(iter(saved.items.values()))
+        self.assertEqual(song["block"], "")
+        for reason in ("The background uses a second file or custom visual settings.",
+                       "This background has a second file or an unsupported effect, color or transition."):
+            with self.subTest(reason=reason):
+                with closing(sqlite3.connect(saved.db)) as db, db:
+                    db.execute(catalog.STORE_SONG, catalog._row(self.song, dict(song, block=reason)))
+                app = manager.Manager(self.game, self.cache, False, after_update=True)
+                with app.scan_lock:
+                    self.assertEqual(app.catalog.items, saved.items)
+                self.assertEqual(self.load().items, saved.items)
+
     def test_update_accepts_an_empty_snapshot(self):
         self.chart.unlink()
         self.assertFalse(self.seed().items)

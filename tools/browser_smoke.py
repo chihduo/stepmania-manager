@@ -99,6 +99,13 @@ def fixtures(game):
         "#NOTES:dance-single:Intro:Easy:1:0,0,0,0,0:\n1000\n0100\n0010\n0001\n;\n")
     shutil.copyfile(fixture / "beats.wav", early / "beats.wav")
     shutil.copyfile(folder / "demo.mp4", early / "Intro.mp4")
+    centered = game / "Songs" / "Pack 14" / "Fixture 0014"
+    (centered / "Example.sm").write_text(
+        "#TITLE:Fixture 0014;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n#BPMS:0=120;\n"
+        "#BGCHANGES:0.000=Scene.avi=1.000=0=0=1=Centered====,\n"
+        "99999=-nosongbg-=1.000=0=0=0 // preserve\n;\n#NOTES:0000;\n")
+    shutil.copyfile(fixture / "beats.wav", centered / "beats.wav")
+    shutil.copyfile(folder / "preview.avi", centered / "Scene.avi")
     return folder
 
 

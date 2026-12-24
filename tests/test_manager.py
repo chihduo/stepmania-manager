@@ -94,6 +94,43 @@ class Library(unittest.TestCase):
         (self.folder / "mv-bg.mp4").unlink()
         self.assertEqual(self.scan()["kind"], "Broken link")
 
+    def test_centered_movie_install_preserves_chart_and_original_media(self):
+        cue = (b"0.000=original.avi=1.000=0=0=1=Centered====,\r\n"
+               b"99999=-nosongbg-=1.000=0=0=0 // keep marker\r\n")
+        body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + cue + b";")
+        self.chart.write_bytes(body)
+        (self.folder / "original.avi").write_bytes(b"pack video")
+        before = snapshot(self.folder)
+        clip = self.cache / "new.mp4"
+        clip.write_bytes(b"replacement")
+        song = self.scan()
+        self.assertEqual((song["block"], song["video"]), ("", "original.avi"))
+        installed = install.install(self.library, song, clip, {})
+        self.assertEqual(self.chart.read_bytes(), body.replace(b"original.avi", installed["video"].encode()))
+        self.assertEqual((self.folder / "original.avi").read_bytes(), b"pack video")
+        install.undo(self.library, installed)
+        self.assertEqual(snapshot(self.folder), before)
+
+    def test_centered_effect_overrides_legacy_loop_and_survives_beat_edits(self):
+        cue = b"0=old.avi=1=0=0=0=Centered==CrossFade=="
+        body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + cue + b",12=end.png;")
+        p = catalog.playback(body)
+        self.assertEqual((p["effect"], p["loop"]), ("centered", True))
+        moved = catalog.patch(body, "new.mp4", {"beat": 1.5, "loop": True})
+        self.assertEqual(moved, body.replace(b"0=old.avi", b"1.500=new.mp4"))
+        once = catalog.patch(body, "old.avi", {"loop": False}, keep_movie=True)
+        self.assertEqual(once, body.replace(b"Centered", b"StretchNoLoop"))
+        self.assertFalse(catalog.playback(once)["loop"])
+
+    def test_centered_support_keeps_unsupported_cues_blocked(self):
+        for extra, warning in ((b"Centered=overlay.png===", "second file"),
+                               (b"Centered==CustomSlide==", "CustomSlide"),
+                               (b"Centered===tint=", "custom colors"),
+                               (b"CenteredCustom====", "CenteredCustom")):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, warning):
+                body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:0=old.avi=1=0=0=1=" + extra + b";")
+                catalog.patch(body, "new.mp4")
+
     def test_extended_standard_tag_keeps_all_other_bytes(self):
         cue = (b"0.000=old.avi=1.000=0=0=0=StretchNoLoop====,\r\n"
                b"99999=-nosongbg-=1.000=0=0=0 // preserve this marker\r\n")

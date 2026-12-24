@@ -195,6 +195,30 @@ async function testMoviePlayback() {
   await clickButton("clear");
 }
 
+async function testCenteredMovie() {
+  assert.equal(await evaluate("searchLibrary('title','Fixture 0014')"), 1);
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && edit.detail.audio");
+  assert.ok(await evaluate("!edit.song.block && $('loop').checked"));
+  await clickSelector("#current .source");
+  await waitFor("!edit.busy && edit.source && video.readyState>=2");
+  await clickButton("render");
+  await waitFor("!edit.busy && edit.cut && video.readyState>=2");
+  await checkInstallButton(true);
+  assert.ok(await evaluate("$('change').innerText.includes('keeps the Centered effect')"));
+  await clickButton("loop");
+  assert.ok(await evaluate("$('change').innerText.includes('replaces Centered with StretchNoLoop')"));
+  await clickButton("loop");
+  await clickButton("install");
+  await waitFor("!edit && rows[0].kind==='Managed'");
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && !$('undo').hidden");
+  assert.ok(await evaluate("edit.detail.playback.effect==='centered' && $('loop').checked"));
+  await clickButton("undo");
+  await waitFor("!edit && rows[0].video==='Scene.avi' && rows[0].movies.length===1");
+  await clickButton("clear");
+}
+
 async function testEarlyMovie() {
   assert.equal(await evaluate("searchLibrary('title','Fixture 0012')"), 1);
   await clickSelector(".card");
@@ -1132,6 +1156,7 @@ async function test() {
   await testDwiInstall();
   await testFullInstall();
   await testMoviePlayback();
+  await testCenteredMovie();
   await testEarlyMovie();
   await testLegacyCharts();
   await testHoldRelease();

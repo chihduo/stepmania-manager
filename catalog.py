@@ -19,6 +19,8 @@ MUSIC = set(".ogg .oga .mp3 .wav .flac .opus .m4a".split())
 TAG = re.compile(rb"(?mi)^[ \t]*#([a-z0-9_]+)[ \t]*:((?:[^;\\]|\\.)*);", re.S)
 CONTROL = re.compile(rb"(?i)#(?:bgchanges\w*|animations|fgchanges)\s*:")
 DWI_TAG = re.compile(rb"(?i)#([a-z0-9_]+)[ \t]*:([^;]*);")
+# Stock single-file effects whose movie reference is always File1.
+MOVIE_EFFECTS = {b"", b"stretch", b"stretchnormal", b"stretchnoloop", b"stretchrewind", b"centered"}
 # The stock transitions affect how the old background exits, not the new movie's timing.
 TRANSITIONS = {b"", b"crossfade", b"crossfade_faster", b"crossfade_fastest",
                b"fadecenterhorizontal", b"fadecentervertical", b"fadedown", b"fadeup",
@@ -80,12 +82,16 @@ class BackgroundEdit(NamedTuple):
     following: float | None = None
 
     @property
+    def effect(self):
+        return self.fields[6].lower() if len(self.fields) > 6 else b""
+
+    @property
     def loop(self):
         # StepMania gives a named effect precedence over the legacy loop bit.
         if not self.fields:
             return False  # The installation template plays once.
-        if len(self.fields) > 6 and self.fields[6]:
-            return self.fields[6].lower() != b"stretchnoloop"
+        if self.effect:
+            return self.effect != b"stretchnoloop"
         return len(self.fields) < 6 or self.fields[5].strip() == b"1"
 
 
@@ -116,10 +122,16 @@ def _cue_error(fields):
         return "Studio can only replace a background that plays at 1× speed."
     # The optional extended fields are effect, second file, transition and two colors.
     effect, second, transition, *colors = (fields[6:] + [b""] * 5)[:5]
-    if (any(v.strip() not in (b"0", b"1", b"") for v in fields[3:6])
-            or effect.lower() not in (b"", b"stretch", b"stretchnormal", b"stretchnoloop", b"stretchrewind")
-            or second or transition.lower() not in TRANSITIONS or any(colors)):
-        return "This background has a second file or an unsupported effect, color or transition."
+    if any(v.strip() not in (b"0", b"1", b"") for v in fields[3:6]):
+        return "The background has unrecognized playback flags."
+    if second:
+        return "This background uses a second file. Studio can only replace a single-file background."
+    if effect.lower() not in MOVIE_EFFECTS:
+        return f"Studio does not support the background effect “{decode(effect[:64])}”."
+    if transition.lower() not in TRANSITIONS:
+        return f"Studio does not support the background transition “{decode(transition[:64])}”."
+    if any(colors):
+        return "This background uses custom colors."
     return ""
 
 
@@ -206,8 +218,8 @@ def playback(raw):
     span, _, reason = background(raw, entries)
     if reason:
         raise ValueError(reason)
-    return dict(beat=span.beat, loop=span.loop, previous=span.previous, following=span.following,
-                timing=_movie_timing(song_fields(entries)))
+    return dict(beat=span.beat, loop=span.loop, effect=span.effect.decode("ascii"),
+                previous=span.previous, following=span.following, timing=_movie_timing(song_fields(entries)))
 
 
 def movie_lead(beat, fields):
@@ -267,7 +279,7 @@ def _edit_playback(raw, span, options):
             changes.append((end, end, b"=" + b"=".join(defaults[len(fields)-2:])))
         else:
             replace(5, flag)
-        if len(fields) > 6 and fields[6]:
+        if span.effect:
             effect = b"StretchRewind" if fields[4].strip() == b"1" else b"StretchNormal"
             replace(6, effect if loop else b"StretchNoLoop")
     for start, end, value in reversed(changes):
@@ -440,11 +452,12 @@ def _record(folder, stamp, data):
     """A cached record must still describe the physical song that was indexed."""
     try:
         song = json.loads(data)
-        # Reparse old refusals that can now use one movie, a delayed start
-        # or an explicit StretchNormal effect. Other cached rows remain valid.
+        # Older versions refused some single movies, delayed starts and stock
+        # effects such as Centered. Recheck those refusals once on upgrade.
         if (song["block"] == "Expected one background cue. Studio protects background sequences."
                 or str(song["block"]).startswith("The background starts outside the intro, at beat ")
-                or song["block"] == "The background uses a second file or custom visual settings."):
+                or song["block"] == "The background uses a second file or custom visual settings."
+                or song["block"] == "This background has a second file or an unsupported effect, color or transition."):
             return None
         rel = "/".join(folder.parts[-3:])
         if (song["path"] == rel and song["id"] == digest(rel)[:24]

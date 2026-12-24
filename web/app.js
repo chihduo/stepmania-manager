@@ -1104,14 +1104,19 @@ function installBlock(session) {
   return "";
 }
 
-function installSummary(song) {
+function installSummary(session) {
+  const {song} = session;
   if (song.chart.toLowerCase().endsWith(".dwi")) {
     const backup = song.video ? "Studio will move " + song.video + " to the backup folder. " : "";
     return backup + "StepMania will play this cut from beat zero for every difficulty. The DWI file stays unchanged.";
   }
   const mode = loopToggle.checked ? "loops" : "plays once";
-  return "Studio will back up " + song.chart + ". The movie starts at beat " + (playbackChanges(edit)?.beat ?? beatInput.value) +
-    " and " + mode + " for every difficulty." +
+  // Centered always loops. A deliberate change to play once also changes sizing.
+  const placement = session.detail.playback?.effect !== "centered" ? "" : loopToggle.checked ?
+    " StepMania keeps the Centered effect." :
+    " Turning off Loop replaces Centered with StretchNoLoop and may scale or crop the movie.";
+  return "Studio will back up " + song.chart + ". The movie starts at beat " + (playbackChanges(session)?.beat ?? beatInput.value) +
+    " and " + mode + " for every difficulty." + placement +
     (song.targets.length > 1 ? " Timed images and transitions stay in place." : "");
 }
 
@@ -1150,7 +1155,7 @@ function updateReview(session) {
   else $("export").removeAttribute("href");
   $("review").classList.toggle("blocked", !!block);
   if (settingsOnly) {
-    $("change").textContent = block || "Keep " + session.song.video + " unchanged. " + installSummary(session.song);
+    $("change").textContent = block || "Keep " + session.song.video + " unchanged. " + installSummary(session);
     return;
   }
   const summary = cut ?
@@ -1158,7 +1163,7 @@ function updateReview(session) {
     "Full video · " + time(source.duration) + " · No trim, fade or re-encoding. " +
     (source.audio ? "Audio will be removed. " : "");
   const unavailable = cut ? "Export only. " : "Use Prepare MP4 to export a copy. ";
-  $("change").textContent = summary + (block ? unavailable + block : installSummary(session.song));
+  $("change").textContent = summary + (block ? unavailable + block : installSummary(session));
 }
 
 $("render").onclick = () => task("Encoding and verifying a silent MP4…", async session => {
