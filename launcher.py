@@ -29,9 +29,10 @@ def folder(version):
     return path
 
 
-def installed():
-    base = version_at(ROOT)
-    state = ROOT / "current.json"
+def installed(root=None):
+    root = ROOT if root is None else root
+    base = version_at(root)
+    state = root / "current.json"
     if state.is_file():
         try:
             data = json.loads(state.read_text(encoding="utf-8"))
@@ -43,6 +44,22 @@ def installed():
         except (ValueError, TypeError, KeyError):
             print("Cannot read current.json. Using the bundled version.", file=sys.stderr)
     return base, None
+
+
+def is_update(config):
+    """Distinguish a live upgrade from a normal start or a rollback."""
+    if config["readonly"] or config["notice"]:
+        return False
+    if "switching" in config:
+        return config["switching"] is True
+    # An in-app update keeps the original launcher. Older launchers commit
+    # current.json only after the new worker reports ready, so it still names
+    # the outgoing release here (or the bundled version on the first switch).
+    try:
+        current, _ = installed(Path(config["root"]))
+        return number(config["version"]) > number(current)
+    except (OSError, ValueError):
+        return False
 
 
 def remember(current, previous):
@@ -93,7 +110,7 @@ def supervise(listener, config, show):
         process = None
         try:
             try:
-                process = start(listener, config, current, notice)
+                process = start(listener, dict(config, switching=switching), current, notice)
                 if switching:
                     remember(current, previous)
             except (OSError, ValueError, RuntimeError) as exc:

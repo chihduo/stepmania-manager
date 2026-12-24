@@ -72,6 +72,43 @@ class StartupCache(unittest.TestCase):
         self.assertEqual(self.load().items, {})
         self.assertTrue(self.load().revision)
 
+    def test_update_reuses_the_snapshot_until_manual_rescan(self):
+        saved = self.seed()
+        shutil.copytree(self.song, self.game / "Songs 2" / "New pack" / "New song")
+        with mock.patch.object(catalog, "subdirs", wraps=catalog.subdirs) as walk:
+            app = manager.Manager(self.game, self.cache, False, after_update=True)
+            with app.scan_lock:
+                restored = app.list_songs()
+            walk.assert_not_called()
+        self.assertFalse(restored["scanning"])
+        self.assertEqual(restored["songs"], list(saved.items.values()))
+        app.command("rescan", {})
+        with app.scan_lock:
+            self.assertEqual(app.list_songs()["count"], 2)
+        self.assertEqual(self.load().items, app.catalog.items)
+
+    def test_update_accepts_an_empty_snapshot(self):
+        self.chart.unlink()
+        self.assertFalse(self.seed().items)
+        with mock.patch.object(manager.Manager, "start_scan") as scan:
+            app = manager.Manager(self.game, self.cache, False, after_update=True)
+            scan.assert_not_called()
+        self.assertEqual(app.list_songs()["songs"], [])
+
+    def test_update_falls_back_to_scanning_without_a_complete_compatible_snapshot(self):
+        for damage in (None, "UPDATE snapshots SET version='old'", "DELETE FROM members",
+                       "UPDATE songs SET data='{}'"):
+            with self.subTest(damage=damage):
+                if damage:
+                    with closing(sqlite3.connect(self.cache / "library.sqlite")) as db, db:
+                        db.execute(damage)
+                self.assertFalse(self.load().revision)
+                app = manager.Manager(self.game, self.cache, False, after_update=True)
+                with app.scan_lock:
+                    self.assertEqual(app.list_songs()["count"], 1)
+                    self.assertEqual(app.list_songs()["errors"], [])
+                self.assertEqual(self.load().items, app.catalog.items)
+
     def test_foreign_version_missing_and_malformed_cache(self):
         library = self.seed()
         other = self.root / "Other game"

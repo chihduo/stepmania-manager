@@ -22,6 +22,12 @@ def latest(current):
 
 def stage(root, version):
     validate(root / "versions" / version, version)
+    # Simulate adding a pack externally after the initial scan. Compatible
+    # updates must keep the one-song snapshot until a manual rescan.
+    if version == "1.1.0":
+        extra = root.parent / "Songs 2/New Pack/Extra/Extra.sm"
+        extra.parent.mkdir(parents=True)
+        extra.write_text("#TITLE:Extra;\\n#NOTES:0000;")
 """
 
 
@@ -79,7 +85,7 @@ def main():
             finally:
                 process.send_signal(2)
                 process.wait(timeout=10)
-    print("Manual-only checks, same-tab refresh, rollback, restart and song preservation passed.")
+    print("Manual update checks, snapshot reuse, manual rescan, rollback, restart and song preservation passed.")
 
 
 if __name__ == "__main__":

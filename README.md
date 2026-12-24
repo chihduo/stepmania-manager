@@ -38,6 +38,8 @@ For a first look with chart saves, video installation and undo disabled, run `py
 2. Select **What's new** to review the release notes. Finish edits, saves, renders and installations in every open tab. Keep the launcher running. Click **Refresh now** or press **F5** in the library to switch the interface and Python server together at the same private address. Refresh any other tabs before using them again.
 3. If the new manager fails to start, the launcher restores the previous working version. If the network is unavailable, keep using the installed version and try again later. Closing the launcher before activating an update keeps the current version. Click **Check update…** again when you are ready.
 
+When you apply an update, Studio reuses the saved library without checking every song folder again. If the saved library is missing, incomplete or incompatible with the new version, Studio scans both song folders. Starting Studio from the launcher still checks for changes in the background. Use **Rescan** to pick up files you added, removed or changed outside Studio during a session.
+
 Updates are stored in `VideoManager/versions/`. The launcher records the active and previous versions in `VideoManager/current.json` and preserves the original installation. Your songs, profiles, backups, and footing preferences stay in place. As with any page reload, save or export unfinished work first.
 
 ## Run from a source checkout

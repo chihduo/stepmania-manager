@@ -62,7 +62,7 @@ def prune(cache):
 
 
 class Manager:
-    def __init__(self, game, cache, readonly):
+    def __init__(self, game, cache, readonly, *, after_update=False):
         if not any((game / root).is_dir() and not (game / root).is_symlink() for root in ROOTS):
             raise ValueError("Choose the game folder containing Songs or Songs 2.")
         cache = cache.expanduser().resolve()
@@ -76,7 +76,10 @@ class Manager:
         self.footing_file = cache / "footing.json"
         self.clips = {}
         self.scan_lock = threading.Lock()
-        self.start_scan()
+        # Applying an update waits for the previous worker's scan to finish.
+        # Only a complete, compatible snapshot (including an empty one) has a revision.
+        if not after_update or not self.catalog.revision or self.catalog.cache_error:
+            self.start_scan()
 
     def start_scan(self):
         if self.scan_lock.acquire(blocking=False):
@@ -424,10 +427,13 @@ def serve(app, port=0, *, listener=None, prefix=None, updater=None, notice=""):
 def worker():
     """One server process per release, controlled by launcher.py over private pipes."""
     import signal
+    from launcher import is_update
+
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     config = json.loads(sys.stdin.readline())
     listener = socket.socket(fileno=config["fd"])
-    app = Manager(Path(config["game"]), Path(config["cache"]), config["readonly"])
+    app = Manager(Path(config["game"]), Path(config["cache"]), config["readonly"],
+                  after_update=is_update(config))
     updater = updates.Updates(Path(config["root"]), config["version"], app.readonly)
     with serve(app, listener=listener, prefix=config["prefix"], updater=updater,
                notice=config["notice"]) as server:

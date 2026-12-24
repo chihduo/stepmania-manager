@@ -185,6 +185,28 @@ class ManualUpdates(unittest.TestCase):
             post("apply-update", version="1.3.0")
         self.assertIsNone(self.app.switch_to)
 
+    def test_only_a_forward_switch_can_skip_the_folder_check(self):
+        config = dict(root=str(self.root), version="1.2.0", notice="", readonly=False)
+        self.assertTrue(launcher.is_update(dict(config, switching=True)))
+        self.assertFalse(launcher.is_update(dict(config, switching=False)))
+        self.assertFalse(launcher.is_update(dict(config, switching=True, notice="Restored")))
+        self.assertFalse(launcher.is_update(dict(config, switching=True, readonly=True)))
+
+    def test_switch_from_a_launcher_installed_before_the_scan_optimization(self):
+        config = dict(root=str(self.root), version="1.0.0", notice="", readonly=False)
+        (self.root / "release.json").write_text('{"version":"1.0.0","launcher":1}')
+        self.assertFalse(launcher.is_update(config))
+        config["version"] = "1.1.0"
+        self.assertTrue(launcher.is_update(config))
+        with mock.patch.object(launcher, "ROOT", self.root):
+            launcher.remember("1.1.0", "1.0.0")
+        self.assertFalse(launcher.is_update(config))
+        config["version"] = "1.2.0"
+        self.assertTrue(launcher.is_update(config))
+        self.assertFalse(launcher.is_update(dict(config, notice="Restored")))
+        (self.root / "release.json").unlink()
+        self.assertFalse(launcher.is_update(config))
+
     def test_older_state_cannot_override_newer_bootstrap(self):
         (self.root / "release.json").write_text('{"version":"2.0.0","launcher":1}')
         with mock.patch.object(launcher, "ROOT", self.root):

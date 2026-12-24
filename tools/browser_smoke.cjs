@@ -934,12 +934,12 @@ async function testLibrarySearch() {
 }
 
 async function testUpdates() {
-  async function loaded(version, rollback = false) {
+  async function loaded(version, count = 1, rollback = false) {
     // During a same-tab navigation the old execution context may disappear.
     for (let tries=0; tries<150; tries++) {
       try {
         if (await evaluate("typeof managerVersion!=='undefined' && managerVersion===" + JSON.stringify(version) +
-            " && window.testBuild===managerVersion && !scanning && rows.length===1 && !$('checkUpdate').disabled" +
+            " && window.testBuild===managerVersion && !scanning && rows.length===" + count + " && !$('checkUpdate').disabled" +
             (rollback ? " && $('updateText').textContent.includes('Restored')" : ""))) {
           assert.equal(await evaluate("location.href"), url);
           assert.equal(await evaluate("document.title"), "StepMania Studio");
@@ -976,9 +976,12 @@ async function testUpdates() {
   await check("1.2.0");
   await send("Page.reload", {ignoreCache:false});
   await loaded("1.2.0");
+  // The pack added outside Studio during the first upgrade is still unscanned.
+  await clickButton("rescan");
+  await waitFor("!scanning && rows.length===2 && rows.some(s => s.title==='Extra')");
   await check("1.3.0");
   await clickButton("refreshUpdate");
-  await loaded("1.2.0", true);
+  await loaded("1.2.0", 2, true);
 }
 
 async function test() {
