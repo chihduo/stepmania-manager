@@ -507,6 +507,67 @@ class Library(unittest.TestCase):
                 path.write_bytes(b"unrecognized sheet")
                 self.assertFalse(noteskin.manifest(self.game, layout))
 
+    def test_mp4_download_names(self):
+        def name(title, artist=""):
+            return manager.mp4_filename(dict(path="Songs/Pack/Folder", artist=artist, title=title))
+
+        self.assertEqual(name("Test Song", "Demo"), "Demo - Test Song.mp4")
+        self.assertEqual(name("夜空", "  "), "夜空.mp4")
+        self.assertEqual(name('...a:b?*<>|"\\c\r\n\t🎵... ', "A/B"), "A B - a b c 🎵.mp4")
+        self.assertEqual(name("../..."), "Folder.mp4")
+        self.assertEqual(name("NUL"), "_NUL.mp4")
+        self.assertEqual(name("lpt1.live"), "_lpt1.live.mp4")
+        long_name = name("星" * 150, "ä" * 300)
+        self.assertLessEqual(len(long_name.encode()), 205)
+        self.assertIn(" - 星", long_name)
+        self.assertTrue(long_name.endswith("星.mp4"))
+
+    def test_only_matching_names_add_the_pack_and_if_needed_folder(self):
+        song = dict(id="1", artist="Demo", title="Test Song", pack="Pack A", path="Songs/Pack A/Remix")
+        other = dict(song, id="2", pack="Pack B", title="Test:Song?", path="Songs/Pack B/Test")
+        same_pack = dict(song, id="3", path="Songs/Pack A/Single")
+        self.assertEqual(manager.mp4_filename(song, [song]), "Demo - Test Song.mp4")
+        self.assertEqual(manager.mp4_filename(song, [song, other]), "Demo - Test Song [Pack A].mp4")
+        self.assertEqual(manager.mp4_filename(song, [song, other, same_pack]),
+                         "Demo - Test Song [Pack A - Remix].mp4")
+        twin = dict(song, id="4", path="Songs/Pack A/ remix")
+        self.assertEqual(manager.mp4_filename(song, [song, twin]), "Demo - Test Song [Pack A #2].mp4")
+        self.assertEqual(manager.mp4_filename(twin, [twin, song]), "Demo - Test Song [Pack A #1].mp4")
+
+    def test_mp4_download_belongs_to_preparation_even_with_a_shared_cache_file(self):
+        other = self.folder.parent / "Second"
+        other.mkdir()
+        (other / "song.sm").write_text("#TITLE:夜空 100%?;\n#ARTIST:가수/歌手;\n#NOTES:0000;\n")
+        app = manager.Manager(self.game, self.cache, True)
+        with app.scan_lock:
+            songs = list(app.catalog.items.values())
+        movie = self.cache / "cut-test.mp4"
+        movie.write_bytes(b"verified cut")
+        key = app.media.register(movie)
+        cuts = {}
+        with mock.patch.object(app.media, "render", return_value=dict(clip=key)):
+            for song in songs:
+                cuts[song["title"]] = app.command("render", dict(song=song["id"], stamp=song["stamp"],
+                                                             key=key, start=0, end=1, fade=False))
+        self.assertNotEqual(cuts["Demo"]["ref"], cuts["夜空 100%?"]["ref"])
+        server = manager.serve(app)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = server.origin + server.prefix
+        for title, expected in (("Demo", "Test - Demo.mp4"), ("夜空 100%?", "가수 歌手 - 夜空 100%.mp4")):
+            cut = cuts[title]
+            self.assertEqual(cut["download"], expected)
+            with urllib.request.urlopen(url + "export/" + cut["ref"]) as reply:
+                self.assertEqual(reply.headers.get_filename(), expected)
+                self.assertEqual(reply.headers.get_content_type(), "video/mp4")
+                self.assertEqual(reply.read(), movie.read_bytes())
+        with urllib.request.urlopen(url + "media/" + key) as reply:
+            self.assertIsNone(reply.headers.get("Content-Disposition"))
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(url + "export/" + "0" * 32)
+        self.assertEqual(error.exception.code, 404)
+
     def test_read_only_and_http(self):
         app = manager.Manager(self.game, self.cache, True)
         with app.scan_lock:

@@ -936,7 +936,8 @@ function updateReview(session) {
   if ($("review").hidden) return;
   $("install").textContent = cut ? "Install for this song" : "Install full video";
   $("export").hidden = !cut;
-  if (cut) $("export").href = "export/" + cut.clip;
+  $("export").download = $("export").title = cut?.download || "";
+  if (cut) $("export").href = "export/" + cut.ref;
   else $("export").removeAttribute("href");
   $("review").classList.toggle("blocked", !!block);
   const summary = cut ?

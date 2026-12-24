@@ -202,7 +202,7 @@ class StartupCache(unittest.TestCase):
                 self.assertNotIn("songs", app.list_songs(status_only=True))
                 clip = self.cache / "clip.mp4"
                 clip.write_bytes(b"local file")
-                app.clips["cut"] = before["id"], before["stamp"], app.media.register(clip), {}
+                app.clips["cut"] = manager.PreparedClip(before["id"], before["stamp"], app.media.register(clip), {})
                 updated = app.command("install", dict(confirm=True, song=before["id"], stamp=before["stamp"], ref="cut"))
                 self.assertTrue(app.scan_lock.locked())
                 self.assertEqual(self.load().items, {updated["id"]: updated})

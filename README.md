@@ -163,7 +163,7 @@ Scrub the source and click **Set here** next to either point, drag the two slide
 
 For synchronized playback, **Play cut** uses the song offset. Studio accounts for movies that start before beat zero and for movies that follow a timed image. A delayed start uses the chart’s tempo changes, stops, delays and warps. If Studio cannot read the timing, it shows a warning and previews from beat zero. Check the actual start, middle and end in StepMania, especially for remixes and custom timing. The app does not match the audio waveforms or reconstruct a shortened game edit automatically.
 
-**Prepare MP4** creates and verifies a silent H.264, yuv420p, 30 fps movie up to 1920 × 1080. A two-second ending fade is enabled by default and shortened for very short clips. The player switches to the rendered clip. Change either endpoint or reset the range to return to the source. **Save MP4** downloads a copy through the browser.
+**Prepare MP4** creates and verifies a silent H.264, yuv420p, 30 fps movie up to 1920 × 1080. A two-second ending fade is enabled by default and shortened for very short clips. The player switches to the rendered clip. Change either endpoint or reset the range to return to the source. **Save MP4** downloads a copy named `Artist - Title.mp4` or `Title.mp4` when the artist is missing. For matching names, Studio adds the pack name in brackets. Within one pack, it also uses the song folder or a number if the folder names look identical. Hover over the link to see the filename. Studio keeps non-Latin text and replaces characters that Windows disallows.
 
 ## Install or undo one song
 

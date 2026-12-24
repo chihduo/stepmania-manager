@@ -1101,6 +1101,12 @@ async function test() {
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy");
   assert.ok(await evaluate("Math.abs(edit.cut.duration-3.3)<0.1"));
+  const filename = "Demo - Test Song.mp4";
+  assert.deepEqual(await evaluate("[$('export').download, $('export').title]"), [filename, filename]);
+  await send("Browser.setDownloadBehavior", {behavior:"allow", downloadPath:process.cwd()});
+  await clickButton("export");
+  for (let attempt=0; attempt<60 && !fs.existsSync(filename); attempt++) await sleep(100);
+  assert.equal(fs.statSync(filename).size, await evaluate("edit.cut.size"));
   await testCutControls();
   await seekSong(1.5);
   await waitFor("!audio.paused && audio.currentTime>=1.5 && Math.abs(video.currentTime-audio.currentTime-0.25)<0.2");

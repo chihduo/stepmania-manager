@@ -13,6 +13,8 @@ import sys
 import tempfile
 import threading
 import time
+from typing import NamedTuple
+from urllib.parse import quote
 import updates
 
 from catalog import Catalog, ROOTS, local_file
@@ -31,6 +33,53 @@ DEFAULT_FOOTING = {
     "style": "Minimal effort",
     "moves": {"swing": "default", "crossed": "default", "bracket": "exclude"},
 }
+
+
+class PreparedClip(NamedTuple):
+    song_id: str
+    stamp: str
+    key: str
+    details: dict
+    download: str | None = None
+
+
+def _filename_part(text, limit):
+    # Leave space for the extension and browser duplicate suffixes. Bound the
+    # UTF-8 size too, so long non-Latin names work on both Windows and Linux.
+    text = re.sub(r'[\s\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]+', " ", text)
+    return text.lstrip(" .").encode("utf-8")[:limit].decode("utf-8", "ignore").rstrip(" .")
+
+
+def _movie_stem(song):
+    artist = _filename_part(song["artist"], 80)
+    title = _filename_part(song["title"], 200) or _filename_part(song["path"].rsplit("/", 1)[-1], 200)
+    title = title or "Background"
+    return _filename_part(f"{artist} - {title}", 200) if artist else title
+
+
+def mp4_filename(song, library=()):
+    """Name a browser download without changing the cache or installed movie."""
+    stem = _movie_stem(song)
+    key = stem.casefold()
+    matches = [s for s in library if s["id"] != song["id"] and _movie_stem(s).casefold() == key]
+    if matches:
+        pack = _filename_part(song["pack"], 48)
+        label = pack
+        same_pack = [s for s in matches if _filename_part(s["pack"], 48).casefold() == pack.casefold()]
+        if same_pack:
+            folder = _filename_part(song["path"].rsplit("/", 1)[-1], 60)
+            # Distinct folders can look identical after trimming or case folding.
+            twins = [s for s in same_pack
+                     if _filename_part(s["path"].rsplit("/", 1)[-1], 60).casefold() == folder.casefold()]
+            if twins:
+                number = 1 + sum(s["path"] < song["path"] for s in twins)
+                label = f"{pack} #{number}"
+            else:
+                label = f"{pack} - {folder}"
+        stem = _filename_part(stem, 197 - len(label.encode())) + f" [{label}]"
+    if re.fullmatch(r"(?i)CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", stem.partition(".")[0].rstrip()):
+        stem = "_" + stem
+    return stem + ".mp4"
 
 
 def validate_footing(data):
@@ -204,10 +253,14 @@ class Manager:
                 start, end, fade = float(data["start"]), float(data["end"]), bool(data["fade"])
                 result = self.media.render(key, start, end, fade)
             ref = secrets.token_hex(16)
-            self.clips[ref] = (song["id"], song["stamp"], result["clip"],
-                               dict(start=start, end=end, fade=fade, downloaded=data.get("downloaded") is True,
-                                    source=str(data.get("source", ""))[:250]))
-            return {**result, "ref": ref}
+            # Two songs may share identical cached video bytes. Keep the name
+            # with this preparation, independent of the shared media key.
+            details = dict(start=start, end=end, fade=fade, downloaded=data.get("downloaded") is True,
+                           source=str(data.get("source", ""))[:250])
+            download = mp4_filename(song, self.catalog.items.values()) if action == "render" else None
+            clip = PreparedClip(song["id"], song["stamp"], result["clip"], details, download)
+            self.clips[ref] = clip
+            return {**result, "ref": ref, "download": clip.download}
         if action in ("install", "undo", "edit-save", "edit-undo"):
             if self.readonly:
                 raise ValueError("Launched in read-only mode.")
@@ -221,10 +274,10 @@ class Manager:
                     return chartedit.write(self.catalog, song, data, undo=action == "edit-undo")
                 if action == "undo":
                     return install.undo(self.catalog, song)
-                sid, stamp, clip, details = self.clips[data["ref"]]
-                if (sid, stamp) != (song["id"], song["stamp"]):
+                clip = self.clips[data["ref"]]
+                if (clip.song_id, clip.stamp) != (song["id"], song["stamp"]):
                     raise ValueError("The cut belongs to another version of the song.")
-                return install.install(self.catalog, song, self.media.resolve(clip), details)
+                return install.install(self.catalog, song, self.media.resolve(clip.key), clip.details)
         raise ValueError("Unknown operation.")
 
 
@@ -260,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_file(self, file, kind=None, attachment=False):
+    def send_file(self, file, kind=None, attachment=None):
         with file.open("rb") as stream:
             size = os.fstat(stream.fileno()).st_size
             start, end = 0, size - 1
@@ -283,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(end - start + 1))
             self.send_header("Content-Type", kind or mimetypes.guess_type(file.name)[0])
             if attachment:
-                self.send_header("Content-Disposition", 'attachment; filename="stepmania-background.mp4"')
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(attachment, safe=""))
             self.send_header("Cache-Control", "private, max-age=86400" if file.suffix == ".jpg" else "no-cache")
             self.end_headers()
             stream.seek(start)
@@ -384,12 +437,18 @@ class Handler(BaseHTTPRequestHandler):
         thumb = re.fullmatch(r"thumb/([0-9a-f]{24})/(cover|\d+)", path)
         if thumb:
             return self.send_file(app.thumbnail(*thumb.groups()))
-        data = re.fullmatch(r"(media|export)/([0-9a-f]{64})", path)
+        export = re.fullmatch(r"export/([0-9a-f]{32})", path)
+        if export:
+            clip = app.clips.get(export[1])
+            if not clip or not clip.download:
+                return self.send_error(404)
+            return self.send_file(app.media.resolve(clip.key), "video/mp4", attachment=clip.download)
+        data = re.fullmatch(r"media/([0-9a-f]{64})", path)
         if data:
-            file = app.media.resolve(data[2])
+            file = app.media.resolve(data[1])
             kind = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav",
                     ".flac": "audio/flac"}.get(file.suffix.lower(), "video/mp4")
-            return self.send_file(file, kind, data[1] == "export")
+            return self.send_file(file, kind)
         self.send_error(404)
 
     def do_GET(self):
