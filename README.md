@@ -159,7 +159,7 @@ Uncheck **Sync video and song** to listen and scrub the video independently whil
 
 Scrub the source and click **Set here** next to either point, drag the two sliders or enter times in 0.1-second steps. For example, to skip a seven-second intro and keep a 90-second clip, set Start to 7 and End to 97. A warning appears if the video is shorter than the song.
 
-For synchronized playback, **Play cut** approximates beat zero using the song offset. Check the actual start, middle and end in StepMania, especially for remixes and custom timing. The app does not match the audio waveforms or reconstruct a shortened game edit automatically.
+For synchronized playback, **Play cut** uses the song offset. When the chart starts its background before beat zero, Studio also uses the start beat and initial BPM to align the movie with the song. Check the actual start, middle and end in StepMania, especially for remixes and custom timing. The app does not match the audio waveforms or reconstruct a shortened game edit automatically.
 
 **Prepare MP4** creates and verifies a silent H.264, yuv420p, 30 fps movie up to 1920 × 1080. A two-second ending fade is enabled by default and shortened for very short clips. The player switches to the rendered clip. Change either endpoint or reset the range to return to the source. **Save MP4** downloads a copy through the browser.
 
@@ -170,7 +170,7 @@ For synchronized playback, **Play cut** approximates beat zero using the song of
 3. Use **Reload Songs/Courses** in StepMania. If the old video persists, check Fast Load and the game's static or random background options.
 4. To revert, close StepMania, reopen the song, choose **Undo last installation** and confirm. You can undo earlier installations in turn.
 
-For **SM and SSC**, Studio backs up the active chart, verifies a new `vm-….mp4` in the song folder and updates the background reference. The original movie stays in place. Undo restores the chart and removes the managed video.
+For **SM and SSC**, Studio backs up the active chart, verifies a new `vm-….mp4` in the song folder and updates the background reference. Studio can replace a single normal-speed background starting at or before beat zero. It preserves the start beat, built-in transitions such as CrossFade, and the original movie. Undo restores the chart and removes the managed video.
 
 For **DWI**, StepMania plays the only movie in the song folder from beat zero. Studio leaves the `.dwi` file untouched. If one background movie is present, Studio verifies the new cut before moving the old movie into the backup folder. Undo restores that movie under its original name. Folders with multiple movies or a suspected video banner or preview are protected.
 

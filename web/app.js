@@ -384,7 +384,13 @@ function startVideoEditor(session) {
     if (detail.audio) audio.src = "media/" + detail.audio;
     if (detail.music_error) warn(detail.music_error);
     if (detail.duration) info.unshift("Song " + time(detail.duration) + " · " + song.music);
-    if (Math.abs(Number(song.offset)) >= 0.1) info.push("Chart offset " + Number(song.offset) + " s. Preview approximates beat zero.");
+    if (song.movie_beat < 0) {
+      info.push("Background starts at beat " + song.movie_beat + ". " + (song.movie_lead == null ?
+        "Initial BPM unavailable. Preview uses beat zero." :
+        "Preview accounts for the " + Math.round(song.movie_lead * 1000) + " ms lead."));
+    } else if (Math.abs(Number(song.offset)) >= 0.1) {
+      info.push("Chart offset " + Number(song.offset) + " s. Preview approximates beat zero.");
+    }
     $("summary").textContent = info.join("\n");
     updateVideoUndo(detail.backup);
     return "Choose an existing movie, search YouTube, paste a link or open a local file.";
@@ -772,7 +778,8 @@ function playSong() {
 
 // The source uses absolute movie time, whereas the prepared MP4 starts at zero.
 const cutStart = () => edit.previewCut ? 0 : start();
-const songOrigin = () => cutStart() + (Number(edit.song.offset) || 0);
+// At audio time zero, an early background has already advanced by its lead.
+const songOrigin = () => cutStart() + (Number(edit.song.offset) || 0) + (edit.song.movie_lead ?? 0);
 function videoAt(position) {
   if (!valid()) return null;
   const target = position + songOrigin();
@@ -898,8 +905,9 @@ function installSummary(song) {
     const backup = song.video ? "Studio will move " + song.video + " to the backup folder. " : "";
     return backup + "StepMania will play this cut from beat zero for every difficulty. The DWI file stays unchanged.";
   }
+  const timing = song.movie_beat < 0 ? " The start at beat " + song.movie_beat + " and the transition stay unchanged." : "";
   return "Installation backs up " + song.chart +
-    " and updates the background for every difficulty. The original movie stays in place.";
+    " and updates the background for every difficulty." + timing + " The original movie stays in place.";
 }
 
 $("render").onclick = () => task("Encoding and verifying a silent MP4…", async session => {

@@ -99,6 +99,37 @@ class Library(unittest.TestCase):
         body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + cue + b";")
         self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"old.avi", b"new.mp4"))
 
+    def test_single_early_movie_with_crossfade_install_and_undo(self):
+        # A negative fractional beat, a standard transition and the loader's
+        # -nosongbg- marker describe just one movie, even across two lines.
+        cue = (b"-0.483=Original Movie.mp4=1.000=1=0=0=StretchNoLoop==CrossFade==,\r\n"
+               b"99999=-nosongbg-=1.000=0=0=0 // keep the marker\r\n")
+        body = CHART.replace(b"#BGCHANGES:;", b"#OFFSET:-0.221000;\r\n#BPMS:0.000000=125.999992,8=140;\r\n"
+                            b"#BGCHANGES:" + cue + b";")
+        self.chart.write_bytes(body)
+        (self.folder / "Original Movie.mp4").write_bytes(b"original")
+        before = snapshot(self.folder)
+        song = self.scan()
+        self.assertEqual((song["block"], song["video"], song["movie_beat"]), ("", "Original Movie.mp4", -.483))
+        self.assertAlmostEqual(song["movie_lead"], 23 / 48 * 60 / 125.999992)
+        self.assertAlmostEqual(float(song["offset"]) + song["movie_lead"], .00717461766)
+        clip = self.cache / "cut.mp4"
+        clip.write_bytes(b"replacement")
+        updated = install.install(self.library, song, clip, {})
+        self.assertEqual(self.chart.read_bytes(), body.replace(b"Original Movie.mp4", updated["video"].encode()))
+        self.assertEqual(self.scan()["movie_beat"], song["movie_beat"])
+        install.undo(self.library, updated)
+        self.assertEqual(snapshot(self.folder), before)
+
+    def test_early_start_and_stock_transition_are_independent(self):
+        for cue in (b"-.5=old.avi", b"-1.250=old.avi=1=0=1=0=StretchRewind====",
+                    b"0=old.avi=1=0=0=0=Stretch==CrossFade==", b"0=old.avi=1=0=0=0===SlideUp=="):
+            with self.subTest(cue=cue):
+                body = CHART.replace(b"#BGCHANGES:;", b"#BGCHANGES1:" + cue + b";")
+                self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"old.avi", b"new.mp4"))
+        for bpms in ("", "0=0", "0=nan", "0=broken"):
+            self.assertIsNone(catalog.movie_lead(-.5, bpms))
+
     def test_insert_before_steps_and_preserve_encoding(self):
         body = CHART.replace(b"#BGCHANGES:;\r\n", b"").replace(b"Test", b"\xffTest")
         self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"#NOTEDATA:",
@@ -116,6 +147,11 @@ class Library(unittest.TestCase):
                     b"#FGCHANGES:1=foreground;", b"#BGCHANGES:0=../shared.mp4;",
                     b"#BGCHANGES:1=video.mp4;", b"#BGCHANGES:0=film.mp4=1.5;",
                     b"#BGCHANGES:0=film.mp4=1=1=0=1=Custom;",
+                    b"#BGCHANGES:-10000=film.mp4;", b"#BGCHANGES:-nan=film.mp4;",
+                    b"#BGCHANGES:-.483=film.mp4=1=1=0=0=StretchNoLoop=overlay.jpg=CrossFade==;",
+                    b"#BGCHANGES:-.483=film.mp4=1=1=0=0=StretchNoLoop==Custom==;",
+                    b"#BGCHANGES:-.483=film.mp4=1=1=0=0=StretchNoLoop==CrossFade=tint=;",
+                    b"#BGCHANGES:-.483=film.mp4,2=next.mp4;",
                     b"#BGCHANGES:0=film.mp4;\n#BGCHANGES:;"):
             with self.subTest(cue=cue), self.assertRaises(ValueError):
                 catalog.patch(CHART.replace(b"#BGCHANGES:;", cue), "new.mp4")

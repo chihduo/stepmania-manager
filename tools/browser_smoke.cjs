@@ -88,6 +88,29 @@ async function checkInstallButton(enabled) {
   assert.deepEqual(state, [true, enabled, true], "The installation button and Save MP4 should be visible");
 }
 
+async function testEarlyMovie() {
+  assert.equal(await evaluate("searchLibrary('title','Fixture 0012')"), 1);
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && edit.detail.audio");
+  await clickSelector("#current .source");
+  await waitFor("!edit.busy && edit.source && video.readyState>=2");
+  await evaluate("$('start').value=1.2; $('start').dispatchEvent(new Event('input'))");
+  const lead = 23 / 48 * 60 / 126 - .221;
+  assert.ok(Math.abs(await evaluate("videoAt(1)") - (2.2 + lead)) < .00001);
+  await clickButton("render");
+  await waitFor("!edit.busy && edit.cut && video.readyState>=2");
+  await checkInstallButton(true);
+  assert.ok(Math.abs(await evaluate("videoAt(1)") - (1 + lead)) < .00001);
+  assert.ok(await evaluate("$('change').innerText.includes('-0.483')"));
+  await clickButton("install");
+  await waitFor("!edit && rows[0].kind==='Managed' && rows[0].movie_beat===-.483");
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && !$('undo').hidden");
+  await clickButton("undo");
+  await waitFor("!edit && rows[0].video==='Intro.mp4' && rows[0].movies.length===1");
+  await clickButton("clear");
+}
+
 async function testDwiInstall() {
   const before = dialogs.length;
   for (const index of [4, 2]) {
@@ -933,6 +956,7 @@ async function test() {
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
   await testDwiInstall();
+  await testEarlyMovie();
   await testLegacyCharts();
   await testHoldRelease();
   await testSyncCheck();

@@ -90,6 +90,14 @@ def fixtures(game):
         "0202\n0000\n0000\n0000\n0000\n0000\n0000\n0000\n"
         "1000\n0300\n0000\n0000\n0000\n0000\n0000\n0003\n;\n")
     shutil.copyfile(fixture / "beats.wav", overlap / "beats.wav")
+    early = game / "Songs" / "Pack 12" / "Fixture 0012"
+    (early / "Example.sm").write_text(
+        "#TITLE:Fixture 0012;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n#OFFSET:-0.221;\n#BPMS:0=126;\n"
+        "#BGCHANGES:-0.483=Intro.mp4=1.000=1=0=0=StretchNoLoop==CrossFade==,\n"
+        "99999=-nosongbg-=1.000=0=0=0 // preserve\n;\n"
+        "#NOTES:dance-single:Intro:Easy:1:0,0,0,0,0:\n1000\n0100\n0010\n0001\n;\n")
+    shutil.copyfile(fixture / "beats.wav", early / "beats.wav")
+    shutil.copyfile(folder / "demo.mp4", early / "Intro.mp4")
     return folder
 
 

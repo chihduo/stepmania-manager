@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import threading
+from typing import NamedTuple
 
 ROOTS = ("Songs", "Songs 2")
 DUPLICATE = "Both roots contain this pack and song path."
@@ -18,7 +19,12 @@ MUSIC = set(".ogg .oga .mp3 .wav .flac .opus .m4a".split())
 TAG = re.compile(rb"(?mi)^[ \t]*#([a-z0-9_]+)[ \t]*:((?:[^;\\]|\\.)*);", re.S)
 CONTROL = re.compile(rb"(?i)#(?:bgchanges\w*|animations|fgchanges)\s*:")
 DWI_TAG = re.compile(rb"(?i)#([a-z0-9_]+)[ \t]*:([^;]*);")
-CACHE_VERSION = "index-4"
+# The stock transitions affect how the old background exits, not the new movie's timing.
+TRANSITIONS = {b"", b"crossfade", b"crossfade_faster", b"crossfade_fastest",
+               b"fadecenterhorizontal", b"fadecentervertical", b"fadedown", b"fadeup",
+               b"fadeleft", b"faderight", b"slidedown", b"slideup", b"slideleft", b"slideright"}
+ROWS_PER_BEAT = 48
+CACHE_VERSION = "index-5"
 
 
 def digest(value):
@@ -63,6 +69,13 @@ def read_chart(path):
     return path.read_bytes()
 
 
+class BackgroundEdit(NamedTuple):
+    start: int
+    end: int
+    template: bytes
+    beat: float = 0.0
+
+
 def background(raw, entries):
     """Return one safe edit span, visible targets, and a protection reason."""
     changes = [m for m in entries if m[1].upper().startswith(b"BGCHANGES")
@@ -87,36 +100,62 @@ def background(raw, entries):
             return None, targets, "No standard song header found."
         at = notes.start()
         newline = b"\r\n" if b"\r\n" in raw else b"\n"
-        return (at, at, b"#BGCHANGES:0.000=%s=1.000=1=1=0;" + newline), targets, block
+        return BackgroundEdit(at, at, b"#BGCHANGES:0.000=%s=1.000=1=1=0;" + newline), targets, block
     tag = main[0]
     if not tag[2].strip():
-        return (tag.start(2), tag.end(2), b"0.000=%s=1.000=1=1=0"), targets, block
+        return BackgroundEdit(tag.start(2), tag.end(2), b"0.000=%s=1.000=1=1=0"), targets, block
     cues = [c.strip() for c in tag[2].split(b",") if c.strip()]
     actual = [c for c in cues if not re.fullmatch(rb"[\d.+-]+=-nosongbg-(?:=.*)?", c, re.I)]
     if not actual and len(cues) == 1 and not block:
         # A lone -nosongbg- marker is a loader directive, not an authored sequence.
         at = tag.start(2)
-        return (at, at, b"0.000=%s=1.000=1=1=0,"), targets, block
-    fields = actual[0].split(b"=") if len(actual) == 1 else []
-    if (len(fields) < 2 or len(fields) > 11 or not fields[1].strip()
-            or not re.fullmatch(rb"[-+]?(?:0+\.?0*|\.0+)", fields[0].strip())
-            or (len(fields) > 2 and not re.fullmatch(rb"1(?:\.0*)?", fields[2].strip()))
-            or any(v.strip() not in (b"0", b"1", b"") for v in fields[3:6])
-            or (len(fields) > 6 and fields[6].lower() not in (b"", b"stretch", b"stretchnoloop", b"stretchrewind"))
-            or any(fields[7:])
-            or suffix(decode(fields[1].strip())) not in MOVIES | IMAGES
+        return BackgroundEdit(at, at, b"0.000=%s=1.000=1=1=0,"), targets, block
+    if len(actual) != 1:
+        return None, targets, "Expected one background cue. Studio protects background sequences."
+    fields = actual[0].split(b"=")
+    if (not 2 <= len(fields) <= 11 or not fields[1].strip()
+            or not re.fullmatch(rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", fields[0].strip())):
+        return None, targets, "Unrecognized background cue."
+    beat = float(fields[0])
+    # StepMania inserts its initial fallback at -10000. A single movie can
+    # start before beat zero, including at a fractional beat within the intro.
+    if not -10000 < beat <= 0:
+        return None, targets, "The background starts outside the intro, at beat " + str(beat) + "."
+    if len(fields) > 2 and not re.fullmatch(rb"1(?:\.0*)?", fields[2].strip()):
+        return None, targets, "Studio can only replace a background that plays at 1× speed."
+    if (suffix(decode(fields[1].strip())) not in MOVIES | IMAGES
             or any(c in fields[1] for c in (b"/", b"\\", b":"))):
-        return None, targets, "Timed sequence, custom effect or nonstandard cue."
+        return None, targets, "The background must be a movie or image in this song folder."
+    # The optional extended fields are effect, second file, transition and two colors.
+    effect, second, transition, *colors = (fields[6:] + [b""] * 5)[:5]
+    if (any(v.strip() not in (b"0", b"1", b"") for v in fields[3:6])
+            or effect.lower() not in (b"", b"stretch", b"stretchnoloop", b"stretchrewind")
+            or second or transition.lower() not in TRANSITIONS or any(colors)):
+        return None, targets, "The background uses a second file or custom visual settings."
     start = tag.start(2) + tag[2].index(actual[0]) + len(fields[0]) + 1
-    return (start, start + len(fields[1]), b"%s"), targets, block
+    return BackgroundEdit(start, start + len(fields[1]), b"%s", beat), targets, block
+
+
+def movie_lead(beat, bpms):
+    """Seconds from the first frame to beat zero, using StepMania note rows."""
+    if not beat:
+        return 0.0
+    first = re.sub(r"//[^\r\n]*", "", bpms).strip().split(",", 1)[0]
+    position, _, value = first.partition("=")
+    try:
+        bpm = float(value)
+        if float(position) == 0 and 0.001 <= bpm <= 1e8:
+            return -round(beat * ROWS_PER_BEAT) / ROWS_PER_BEAT * 60 / bpm
+    except ValueError:
+        pass
+    return None
 
 
 def patch(raw, filename):
     span, _, reason = background(raw, tags(raw))
     if reason:
         raise ValueError(reason)
-    start, end, template = span
-    revised = raw[:start] + template % filename.encode("ascii") + raw[end:]
+    revised = raw[:span.start] + span.template % filename.encode("ascii") + raw[span.end:]
     _, targets, reason = background(revised, tags(revised))
     if reason or targets != [filename]:
         raise ValueError("Could not verify the new background reference.")
@@ -163,6 +202,7 @@ def describe(folder, names, stamp):
         return lower.get(fields.get(key, "").casefold())
 
     offset = fields.get("OFFSET", "0")
+    movie_beat = 0.0
     if dwi:
         # DWILoader reads #FILE and negates #GAP (milliseconds). Song::TidyUpData
         # uses the sole movie at beat zero. DWI has no SM background tag to edit.
@@ -179,7 +219,9 @@ def describe(folder, names, stamp):
                          or movies[0] in (named("BANNER"), named("PREVIEWVID"), named("CDTITLE"))):
             block = "The only DWI movie may be a banner or preview. Studio will leave it in place."
     else:
-        _, targets, block = background(raw, entries)
+        edit, targets, block = background(raw, entries)
+        if edit and not block:
+            movie_beat = edit.beat
     music_tag = "FILE" if dwi else "MUSIC"
     music_key = music_tag.encode()
     if fmt not in (".ssc", ".sm", ".dwi"):
@@ -236,7 +278,7 @@ def describe(folder, names, stamp):
                 music=music, video=video, movies=movies, targets=targets, kind=kind,
                 thumb=video or next((n for n in movies if n != banner), None) or still,
                 note=note, block=block, stamp=stamp, chart_hash=digest(raw),
-                offset=offset)
+                offset=offset, movie_beat=movie_beat, movie_lead=movie_lead(movie_beat, fields.get("BPMS", "")))
 
 
 def subdirs(parent):

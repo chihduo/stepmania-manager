@@ -4,12 +4,11 @@ import math
 import re
 
 import legacy
-from catalog import MUSIC, decode, local_file, read_chart, suffix
+from catalog import MUSIC, ROWS_PER_BEAT as ROWS, decode, local_file, read_chart, suffix
 
 
 LANES = {"dance-single": 4, "dance-solo": 6, "dance-double": 8, "pump-single": 5, "pump-double": 10}
 HEADS = {"1": "Tap", "2": "Hold", "4": "Roll", "L": "Lift", "M": "Mine", "A": "Tap", "F": "Fake"}
-ROWS = 48  # StepMania rows per beat
 
 
 def sections(raw):
