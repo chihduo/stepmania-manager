@@ -29,7 +29,7 @@ MAX_EXPANDED = 192 * 1024**2
 PROTOCOL = 1
 CORE = (
     "release.json", "launcher.py", "updates.py",
-    "catalog.py", "chartedit.py", "install.py", "manager.py", "media.py", "noteskin.py", "steps.py",
+    "catalog.py", "chartedit.py", "install.py", "legacy.py", "manager.py", "media.py", "noteskin.py", "steps.py",
     "web/chart-editor.js", "web/noteskin.js", "web/update.js", "web/app.css", "web/app.js", "web/index.html",
     "web/clap.ogg", "web/preview.js", "web/field.js", "web/stage.js", "web/timing.js",
     "web/dance-worker.js", "web/sync-worker.js", "web/footnotes/dancer.js",

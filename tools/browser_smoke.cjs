@@ -1,6 +1,7 @@
 // Run via browser_smoke.py, which owns the test server, media and disposable Chrome profile.
 const {spawn} = require("node:child_process");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const [browser, url, localFile, mode] = process.argv.slice(2);
 const chrome = spawn(browser, [
   "--headless", "--log-level=3", "--user-data-dir=" + process.cwd() + "/profile", "--remote-debugging-pipe",
@@ -444,6 +445,35 @@ async function testMoveConflict() {
   await waitFor(planned);
 }
 
+async function testLegacyCharts() {
+  for (const [number, ext, layout] of [["0002","dwi","dance-single"], ["0006","sma","pump-single"]]) {
+    assert.equal(await evaluate("searchLibrary('title','Fixture " + number + "')"), 1);
+    await clickSelector(".chartShortcut");
+    await waitFor(planned);
+    assert.ok(await evaluate("$('where').textContent.endsWith('Original." + ext + "')"));
+    await clickButton("editTab");
+    await waitFor(editorReady);
+    assert.equal(await evaluate(editorManager + ".loadedChart.gameType.id"), layout);
+    assert.equal(await evaluate(editorManager + ".loadedSM.timingData.getOffset()"), ext === "dwi" ? -.25 : 0);
+    assert.equal(await evaluate("$('saveChart').textContent"), "Save as SSC");
+    await evaluate("$('editMeter').value='6'");
+    await clickButton("saveChart");
+    await waitFor(editorReady + " && $('editStatus').textContent.includes('Saved.')");
+    assert.ok(await evaluate("$('where').textContent.endsWith('Original.ssc') && $('editMeter').value==='6'"));
+    await clickButton("chartTab");
+    await waitFor(planned);
+    assert.ok(await evaluate("$('where').textContent.endsWith('Original.ssc')"));
+    await clickButton("editTab");
+    await waitFor(editorReady);
+    await clickButton("undoChart");
+    await waitFor(editorReady + " && $('editStatus').textContent.includes('Restored')");
+    assert.ok(await evaluate("$('where').textContent.endsWith('Original." + ext + "') && edit.song.charts.length===1"));
+    await clickButton("close");
+    await waitFor("!edit");
+    await evaluate("$('clear').click()");
+  }
+}
+
 async function testSyncCheck() {
   assert.equal(await evaluate("searchLibrary('title','Fixture 0000')"), 1);
   await clickSelector(".chartShortcut");
@@ -472,6 +502,7 @@ async function testSyncCheck() {
   for (const type of ["keyDown", "keyUp"])
     await send("Input.dispatchKeyEvent", {type, key:"s", code:"KeyS", modifiers:2, windowsVirtualKeyCode:83});
   await waitFor(editorReady + " && $('editStatus').textContent.includes('Saved.')");
+  assert.ok(await evaluate("$('where').textContent.endsWith('Example.ssc')"));
   assert.ok(await evaluate("Math.abs(" + editorManager + ".beat-12)<.001"));
   await clickButton("chartTab");
   await waitFor(planned);
@@ -577,6 +608,16 @@ async function testChartEditing() {
   await evaluate("$('editChoice').selectedIndex=2; $('editChoice').dispatchEvent(new Event('change'))");
   await waitFor(ready);
   assert.ok(await evaluate("$('editStatus').classList.contains('warn') && $('where').textContent.endsWith('Inactive.sm')"));
+  assert.equal(await evaluate("$('saveChart').textContent"), "Download SSC");
+  await send("Browser.setDownloadBehavior", {behavior:"allow", downloadPath:process.cwd()});
+  await evaluate("$('editMeter').value='6'");
+  await clickButton("saveChart");
+  await waitFor("$('editStatus').textContent.includes('Download requested')");
+  for (let attempt=0; attempt<60 && !fs.existsSync("Inactive.ssc"); attempt++) await sleep(100);
+  const exported = fs.readFileSync("Inactive.ssc", "utf8");
+  assert.equal(exported.match(/#NOTEDATA:/g)?.length, 3);
+  assert.ok(exported.includes("#METER:6;") && exported.includes("#STEPSTYPE:pump-double;"));
+  assert.ok(await evaluate("edit.song.chart==='Song.ssc' && edit.song.charts.length===2"));
   await clickButton("close");
   await waitFor("!edit && !document.querySelector('#editSurface iframe')");
 }
@@ -853,6 +894,7 @@ async function test() {
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
   await testDwiInstall();
+  await testLegacyCharts();
   await testSyncCheck();
   await evaluate("viewport.scrollTop = viewport.scrollHeight");
   await waitFor("drawn.has(4854)");

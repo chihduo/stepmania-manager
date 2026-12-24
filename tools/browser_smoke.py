@@ -68,6 +68,14 @@ def fixtures(game):
         shutil.copyfile(folder / "demo.mp4", dwi / "Pack.mp4")
         if i == 4:
             shutil.copyfile(folder / "preview.avi", dwi / "Extra.avi")
+    sma = game / "Songs" / "Pack 06" / "Fixture 0006"
+    (sma / "Example.sm").unlink()
+    (sma / "Original.sma").write_text(
+        "#TITLE:Fixture 0006;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n"
+        "#ROWSPERBEAT:0=192;\n#BPMS:0r=100;\n#ROWSPERBEAT:0=192;\n"
+        "#OFFSET:-0.25;\n#BPMS:0r=120,768r=150;\n#TICKCOUNT:0r=2;\n"
+        "#NOTES:pump-single::Medium:4:0,0,0,0,0:\n10000\n01000\n00100\n00010\n;\n")
+    shutil.copyfile(fixture / "beats.wav", sma / "beats.wav")
     return folder
 
 

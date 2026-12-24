@@ -175,7 +175,7 @@ function createSyncCheck(seek) {
 }
 
 function fillChartChoice(choice, charts) {
-  if (!charts.length) throw Error("No supported charts here. Choose an SM or SSC song with Dance or Pump Single or Double steps.");
+  if (!charts.length) throw Error("No supported charts here. Choose SSC, SMA, SM or DWI with Dance or Pump Single or Double steps.");
   const files = new Set(charts.map(chart => chart.file));
   for (const file of files) {
     const group = node("optgroup");

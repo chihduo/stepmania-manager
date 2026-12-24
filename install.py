@@ -1,4 +1,5 @@
 """Install a verified cut with a reversible per-song journal."""
+import errno
 import hashlib
 import json
 import os
@@ -20,7 +21,7 @@ def hash_file(file):
     return h.hexdigest()
 
 
-def atomic(path, content):
+def atomic(path, content, *, create=False):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
         temp = Path(out.name)
         try:
@@ -28,9 +29,28 @@ def atomic(path, content):
             out.flush()
             os.fsync(out.fileno())
             out.close()
-            if path.exists():
-                shutil.copymode(path, temp)
-            os.replace(temp, path)
+            if create:
+                # Publish the complete file only if the name is still free.
+                try:
+                    os.link(temp, path)
+                except OSError as exc:
+                    if exc.errno not in (errno.EPERM, errno.EACCES, errno.ENOSYS, errno.ENOTSUP):
+                        raise
+                    # Some Windows removable drives do not support hard links.
+                    # Exclusive creation still protects an existing destination.
+                    with path.open("xb") as dest:
+                        try:
+                            dest.write(content)
+                            dest.flush()
+                            os.fsync(dest.fileno())
+                        except OSError:
+                            if os.path.samestat(os.fstat(dest.fileno()), path.lstat()):
+                                path.unlink()
+                            raise
+            else:
+                if path.exists():
+                    shutil.copymode(path, temp)
+                os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
 

@@ -79,7 +79,9 @@ function createChartEditor() {
       p.frame.requestSave = () => { if (current === p) write("save"); };
       const reminder = readonly ? "Read-only session. Changes cannot be saved." :
         "Use the number keys to place notes. Ctrl+S reviews changes before saving.";
-      message([notice, p.doc.warning, reminder].filter(Boolean).join(" "), !!p.doc.warning);
+      const format = p.doc.exportOnly ? "An active chart or existing SSC takes priority. Download an SSC copy to keep the song folder unchanged." :
+        p.doc.converting ? "Saves every difficulty in " + p.doc.destination + " and keeps the original file." : "";
+      message([notice, format, p.doc.warning, reminder].filter(Boolean).join(" "), !!p.doc.warning);
       controls(true);
       p.frame.focus();
     } catch (error) { message(error.message, true); }
@@ -96,6 +98,8 @@ function createChartEditor() {
       const doc = await request("edit-open", p.request);
       if (current !== p) return;
       p.doc = doc;
+      $("saveChart").textContent = doc.exportOnly ? "Download SSC" : doc.converting ? "Save as SSC" : "Save chart";
+      $("copyChart").textContent = doc.exportOnly ? "Download as new" : "Save as new";
       difficulty.value = doc.difficulty;
       meter.value = doc.meter;
       controls(false);
@@ -164,10 +168,15 @@ function createChartEditor() {
       const detail = tag === "OFFSET" ? "  " + p.base.timing.OFFSET + " → " + delta.timing.OFFSET + " s" : "";
       labels.push(tag + detail + "  ·  " + scope);
     }
-    const question = action === "copy" ? "Add a new difficulty to this file?" : "Save these chart changes?";
+    const question = action === "copy" ? "Add a new difficulty to the SSC?" : "Save these chart changes?";
+    const notes = p.doc.exportOnly ?
+      ["Download " + p.doc.destination + " with all difficulties. The song folder will stay unchanged.",
+       "Keep the download outside this song folder to avoid competing charts."] :
+      [p.doc.converting ? "Create " + p.doc.destination + " with all difficulties. StepMania will load it first and the original file will remain." :
+        "Update " + p.doc.destination + " in place.",
+       "The original file will be backed up under StepMania-Video-Backups/.", "Close StepMania before saving."];
     return confirm([question, $("where").textContent, choice.selectedOptions[0].text, "",
-      ...labels, "", "The original file will be backed up under StepMania-Video-Backups/.",
-      "Close StepMania before saving."].join("\n"));
+      ...labels, "", ...notes].join("\n"));
   }
 
   async function write(action) {
@@ -178,12 +187,14 @@ function createChartEditor() {
     let delta;
     try {
       if (undo) {
-        if (!canLeave() || !confirm("Restore the entire file from before this chart save?\n\n" + p.doc.undo)) return;
+        const prompt = p.doc.undoConversion ? "Remove the converted SSC and return to the original file?" :
+          "Restore the entire file from before this chart save?";
+        if (!canLeave() || !confirm(prompt + "\n\n" + p.doc.undo)) return;
       } else {
         delta = changes(p);
         if (!copy && !Object.keys(delta).length) { message("No changes to save."); return; }
         if (copy && difficulty.value === p.doc.difficulty)
-          throw Error("Choose an unused difficulty first, then click Save as new.");
+          throw Error("Choose an unused difficulty before creating a copy.");
         if ((copy || delta.meter !== undefined) && (!meter.checkValidity() || !meter.value))
           throw Error("Enter an integer meter from 1 to 999.");
         if (!review(p, action, delta)) return;
@@ -201,7 +212,7 @@ function createChartEditor() {
     let result;
     try {
       result = await request(undo ? "edit-undo" : "edit-save",
-        {...p.request, hash:p.doc.hash, changes:delta, copy, confirm:true});
+        {...p.request, hash:p.doc.hash, changes:delta, copy, exportOnly:p.doc.exportOnly, confirm:true});
     } catch (error) {
       message(error.message, true);
       return;
@@ -211,6 +222,15 @@ function createChartEditor() {
       controls(!!p.base);
     }
     if (session !== edit) return;
+    if (result.download) {
+      const link = node("a");
+      link.href = URL.createObjectURL(new Blob([result.content], {type:"application/octet-stream"}));
+      link.download = result.download;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      message("Download requested for " + link.download + ". Your working copy stays open. The song folder is unchanged.");
+      return;
+    }
     session.song = {...session.song, ...result.song};
     session.chartKey = result.key;
     songs = songs.map(song => song.id === result.song.id ? result.song : song);

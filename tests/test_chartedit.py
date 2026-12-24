@@ -78,16 +78,23 @@ class Editing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             self.save(CHANGE, key="0/1")
 
-    def test_alternate_file_and_copy(self):
-        self.open("1/0")
-        self.assertEqual(self.save(dict(CHANGE, meter="4", difficulty="Medium"), copy=True), "1/2")
-        changed = self.alt.read_bytes()
-        self.assertTrue(changed.startswith(HEADER + SM))
-        self.assertIn(b"My\\:Chart:Medium:4:0,0,0,0,0:", changed)
+    def test_alternate_file_exports_a_full_ssc_without_changing_active_song(self):
+        doc = self.open("1/0")
+        self.assertTrue(doc["exportOnly"])
+        with self.assertRaisesRegex(ValueError, "destination"):
+            self.save(CHANGE)
+        result = self.app.command("edit-save", dict(self.info, exportOnly=True, copy=True,
+                                  changes=dict(CHANGE, meter="4", difficulty="Medium")))
+        self.assertEqual(result["download"], "Old.ssc")
+        saved = chartedit.Sheet(result["content"].encode(), 2, True)
+        self.assertEqual(len(saved.sections), 3)
+        self.assertEqual(saved.meta["DESCRIPTION"], "My:Chart")
+        self.assertEqual((saved.difficulty, saved.meter), ("Medium", "4"))
+        self.assertEqual(saved.rows, CHANGE["rows"])
         self.assertEqual(self.file.read_bytes(), HEADER + EASY + HARD)
-        self.open("1/2")
-        self.assertEqual(self.undo(), "1/0")
         self.assertEqual(self.alt.read_bytes(), HEADER + SM)
+        self.assertFalse(self.alt.with_suffix(".ssc").exists())
+        self.assertIsNone(install.latest(self.app.catalog, self.song)[0])
 
     def test_timing_scopes(self):
         self.open("0/1")

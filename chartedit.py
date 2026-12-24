@@ -1,27 +1,19 @@
-"""Edit one SM or SSC difficulty while retaining the other bytes of its simfile."""
+"""Edit one difficulty and save a complete SSC with a reversible per-song journal."""
 import re
 import time
 import uuid
 
 import catalog
 import install
+import legacy
 import steps
 
-DIFFICULTIES = ("Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit")
+DIFFICULTIES = legacy.DIFFICULTIES
 TIMING = ("OFFSET", "BPMS", "STOPS", "DELAYS", "WARPS", "FAKES", "TIMESIGNATURES",
           "TICKCOUNTS", "COMBOS", "SCROLLS", "SPEEDS")
 TAG = re.compile(rb"#([a-zA-Z0-9_]+)\s*:((?:[^;\\]|\\.)*);", re.S)
 NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?", re.ASCII)
 STALE = "This song changed. Rescan the library and reopen the chart."
-
-
-def named_difficulty(label):
-    # Match StepMania's OldStyleStringToDifficulty without renaming existing tags.
-    key = label.strip().lower()
-    return {"basic":"Easy", "light":"Easy", "another":"Medium", "trick":"Medium",
-            "standard":"Medium", "difficult":"Medium", "ssr":"Hard", "maniac":"Hard",
-            "heavy":"Hard", "smaniac":"Challenge", "expert":"Challenge", "oni":"Challenge"}.get(
-                key, key.capitalize())
 
 
 def validate_rows(text, width):
@@ -140,7 +132,7 @@ class Sheet:
         meta, rows = self.sections[part]
         self.meta = meta
         self.layout = value("STEPSTYPE").lower()
-        self.difficulty = named_difficulty(value("DIFFICULTY"))
+        self.difficulty = legacy.difficulty(value("DIFFICULTY"))
         self.meter = value("METER")
         self.rows = value("NOTES").upper()
         if (self.layout not in steps.LANES or self.layout != meta.get("STEPSTYPE", "").lower()
@@ -176,7 +168,7 @@ class Sheet:
         if difficulty not in DIFFICULTIES or not isinstance(meter, str) or not re.fullmatch(r"[0-9]{1,3}", meter):
             raise ValueError("Choose a difficulty and an integer meter from 1 to 999.")
         if (copy or difficulty != self.difficulty) and any(
-                t.get("STEPSTYPE", "").lower() == self.layout and named_difficulty(t.get("DIFFICULTY", "")) == difficulty
+                t.get("STEPSTYPE", "").lower() == self.layout and legacy.difficulty(t.get("DIFFICULTY", "")) == difficulty
                 for t, _ in self.sections):
             raise ValueError("That difficulty already exists for this layout. Choose a different one.")
         if int(meter) < 1 and (meter != self.meter or copy):
@@ -241,8 +233,8 @@ def checked_file(library, song, data):
     if not isinstance(key, str) or not re.fullmatch(r"\d{1,5}/\d{1,5}", key):
         raise ValueError("Invalid chart selection.")
     index, part = map(int, key.split("/"))
-    if index >= len(song["charts"]) or catalog.suffix(song["charts"][index]) not in (".ssc", ".sm"):
-        raise ValueError("Choose an SM or SSC file.")
+    if index >= len(song["charts"]) or catalog.suffix(song["charts"][index]) not in legacy.FORMATS:
+        raise ValueError("Choose an SSC, SMA, SM or DWI file.")
     folder = library.folder(song)
     if data.get("stamp") != song["stamp"] or catalog.listing(folder)[1] != song["stamp"]:
         raise ValueError(STALE)
@@ -257,14 +249,39 @@ def revision(raw, key):
     return catalog.digest(key + ":" + catalog.digest(raw))
 
 
+def destination(file, song):
+    """There must be only one active SSC. An alternate can be exported separately."""
+    if file.suffix.lower() == ".ssc":
+        return file, False
+    target = file.with_suffix(".ssc")
+    primary = (file.name == song["chart"] and
+               sum(catalog.suffix(n) == file.suffix.lower() for n in song["charts"]) == 1)
+    conflicts = any(p.suffix.lower() == ".ssc" or p.name.casefold() == target.name.casefold()
+                    for p in file.parent.iterdir())
+    return target, not primary or conflicts
+
+
+def can_undo(record, file):
+    if not record or record.get("kind") != "chart":
+        return False
+    if record["chart"] == file.name:
+        return True
+    # A crash before publishing the new SSC or after unlinking it can leave
+    # only the old source. Allow Undo to finish that journal safely.
+    return (record.get("source") == file.name and record["state"] in ("pending", "restoring")
+            and not file.with_suffix(".ssc").exists())
+
+
 def open_chart(library, song, data, media):
     file, raw, part = checked_file(library, song, data)
-    sheet = Sheet(raw, part, file.suffix.lower() == ".ssc")
+    sheet = Sheet(legacy.to_ssc(raw, file.suffix.lower()), part, True)
+    target, export = destination(file, song)
     _, record = install.latest(library, song)
-    undo = record and record.get("kind") == "chart" and record["chart"] == file.name
     result = dict(hash=revision(raw, data["key"]), difficulty=sheet.difficulty, meter=sheet.meter,
+                  destination=target.name, converting=target != file, exportOnly=export,
                   localTiming=[tag for tag in TIMING if sheet.local_timing(tag)],
-                  undo=record["label"] if undo else None)
+                  undo=record["label"] if can_undo(record, file) else None,
+                  undoConversion=bool(record and record.get("source")))
     music = ""
     try:
         name = sheet.meta.get("MUSIC") or song["music"]
@@ -286,55 +303,102 @@ def open_chart(library, song, data, media):
     return result
 
 
+def restore(file, raw, journal, record):
+    before = catalog.read_chart(catalog.local_file(journal.parent, journal.with_suffix(".bak").name))
+    if catalog.digest(before) != record["old"]:
+        raise ValueError("The chart backup has changed.")
+    if "source" in record:
+        source = catalog.local_file(file.parent, record["source"])
+        target = source.with_suffix(".ssc")
+        if (source.suffix.lower() not in (".dwi", ".sm", ".sma") or target.name != record["chart"]
+                or catalog.read_chart(source) != before):
+            raise ValueError("The original chart changed after conversion. Both files were kept.")
+        if file != source and (file != target or catalog.digest(raw) != record["new"]):
+            raise ValueError("The converted SSC changed. Both files were kept.")
+        install.save_record(journal, record, "restoring")
+        if file == target:
+            if catalog.read_chart(catalog.local_file(file.parent, target.name)) != raw:
+                raise ValueError(STALE)
+            target.unlink()
+        elif target.exists() or target.is_symlink():
+            raise ValueError(STALE)
+    else:
+        source = file
+        if catalog.digest(raw) != record["new"] and not (record["state"] in ("pending", "restoring") and raw == before):
+            raise ValueError("The file or backup has changed. Both were kept.")
+        install.save_record(journal, record, "restoring")
+        if raw != before:
+            if catalog.read_chart(file) != raw:
+                raise ValueError(STALE)
+            install.atomic(file, before)
+    install.save_record(journal, record, "undone")
+    return source, int(record["key"].split("/")[1])
+
+
+def revise(raw, fmt, part, changes, copy):
+    sheet = Sheet(legacy.to_ssc(raw, fmt), part, True)
+    revised, target = sheet.revise(changes, copy)
+    index = part if target is None else target
+    saved = Sheet(revised, index, True)
+    if (len(saved.sections) != len(sheet.sections) + int(copy) or saved.layout != sheet.layout
+            or saved.difficulty != changes.get("difficulty", sheet.difficulty)
+            or saved.meter != changes.get("meter", sheet.meter)):
+        raise ValueError("Could not verify the edited chart.")
+    points = steps.timeline(saved.meta)
+    steps.read_notes(saved.rows, saved.width, points)
+    if fmt != ".ssc":
+        # StepMania will prioritize this file over every old difficulty.
+        # Refuse to activate a partial conversion, even for an unedited chart.
+        for i, (meta, rows) in enumerate(saved.sections):
+            if i != index and meta["STEPSTYPE"] in steps.LANES:
+                try:
+                    steps.read_notes(rows, steps.LANES[meta["STEPSTYPE"]], steps.timeline(meta))
+                except ValueError as exc:
+                    raise ValueError(f"Cannot verify difficulty {i + 1}. {exc}") from exc
+    return revised, saved, index
+
+
 def write(library, song, data, undo=False):
     file, raw, part = checked_file(library, song, data)
     if data.get("hash") != revision(raw, data["key"]):
         raise ValueError(STALE)
     journal, previous = install.latest(library, song)
     if undo:
-        if (not previous or previous.get("kind") != "chart" or previous["chart"] != file.name
-                or previous["path"] != song["path"]):
+        if not can_undo(previous, file) or previous["path"] != song["path"]:
             raise ValueError("Undo the most recent change to this song first.")
-        before = catalog.read_chart(catalog.local_file(journal.parent, journal.with_suffix(".bak").name))
-        if catalog.digest(before) != previous["old"] or (
-                catalog.digest(raw) != previous["new"] and not (previous["state"] in ("pending", "restoring") and raw == before)):
-            raise ValueError("The file or backup has changed. Both were kept.")
-        install.save_record(journal, previous, "restoring")
-        if raw != before:
-            if catalog.read_chart(file) != raw:
-                raise ValueError(STALE)
-            install.atomic(file, before)
-        install.save_record(journal, previous, "undone")
-        key = previous["key"]
+        result, index = restore(file, raw, journal, previous)
     else:
         if previous and previous["state"] != "installed":
             raise ValueError("Undo the interrupted change before saving again.")
-        ssc = file.suffix.lower() == ".ssc"
-        sheet = Sheet(raw, part, ssc)
-        revised, target = sheet.revise(data["changes"], data.get("copy") is True)
-        saved = Sheet(revised, part if target is None else target, ssc)
-        if (len(saved.sections) != len(sheet.sections) + int(target is not None) or saved.layout != sheet.layout
-                or saved.difficulty != data["changes"].get("difficulty", sheet.difficulty)
-                or saved.meter != data["changes"].get("meter", sheet.meter)):
-            raise ValueError("Could not verify the edited chart.")
-        points = steps.timeline(saved.meta)
-        steps.read_notes(saved.rows, saved.width, points)
+        result, export = destination(file, song)
+        if export != data.get("exportOnly", False):
+            raise ValueError("The destination is no longer available. Reopen the chart to review the SSC export.")
+        revised, saved, index = revise(raw, file.suffix.lower(), part, data["changes"], data.get("copy") is True)
+        if export:
+            return dict(download=result.name, content=revised.decode("utf-8"))
+
         storage = install.backup_dir(library, song)
         storage.mkdir(parents=True, exist_ok=True)
         journal = storage / f"{time.time_ns()}-{uuid.uuid4().hex[:16]}.json"
-        key = data["key"] if target is None else data["key"].split("/")[0] + "/" + str(target)
-        record = dict(kind="chart", chart=file.name, path=song["path"], key=data["key"],
-                      label=f"{file.name} · {saved.layout} · {saved.difficulty} {saved.meter}",
+        record = dict(kind="chart", chart=result.name, path=song["path"], key=data["key"],
+                      label=f"{result.name} · {saved.layout} · {saved.difficulty} {saved.meter}",
                       old=catalog.digest(raw), new=catalog.digest(revised))
+        if result != file:
+            record["source"] = file.name
         install.atomic(journal.with_suffix(".bak"), raw)
         install.save_record(journal, record, "pending")
         try:
-            if catalog.read_chart(file) != raw or catalog.listing(file.parent)[1] != song["stamp"]:
+            if (catalog.read_chart(file) != raw or catalog.listing(file.parent)[1] != song["stamp"]
+                    or destination(file, song) != (result, False)):
                 raise ValueError(STALE)
-            install.atomic(file, revised)
+            if result != file:
+                install.atomic(result, revised, create=True)
+            else:
+                install.atomic(result, revised)
         except Exception:
             install.save_record(journal, record, "undone")
             raise
         install.save_record(journal, record, "installed")
     updated = library.update(file.parent)
-    return dict(song=updated, key=key)
+    # Conversion inserts the SSC at the front. Undo can shift every index again.
+    return dict(song=updated, key=f"{updated['charts'].index(result.name)}/{index}")

@@ -74,14 +74,24 @@ Choose **Edit charts** on a song tile or in the song window. The full-window edi
 
 1. Pick the source file, layout and difficulty in the first dropdown. **Charts & dance** and **Edit charts** share this selection. When previewing a Pump chart on a DDR pad, you edit the original Pump steps.
 2. Use the number keys to place or remove notes. Use **Edit Timing** to adjust the offset, BPM or timing events. The editor uses the selected chart’s music when available.
-3. Choose **Save chart** or press **Ctrl+S** and review the destination and the changed fields. Shared timing changes can affect other difficulties in that file. The review identifies the scope of each timing track. Close StepMania before confirming.
+3. Press **Ctrl+S** or choose the save button. Review the destination and the changed fields. Shared timing changes can affect other difficulties in that file. Close StepMania before confirming a change to your song folder.
 4. Open **Charts & dance** to see the saved steps, watch the dancer or run **Check sync**. No rescan is needed. Returning to the video editor keeps the trim points. Prepare any previously rendered cut again before installation.
 
-To make a new difficulty, start with an existing chart, choose an unused **Difficulty** for that layout, adjust **Meter** and use **Save as new**. It copies the edited steps into a new chart in the same file. **Save chart** changes the selected chart in place. Save shared timing changes separately before making a copy.
+### Where edits go
 
-The manager supports standard SM and SSC Dance and Pump Single and Double charts. It updates only the edited note data, difficulty, meter and supported timing fields. It preserves other step blocks, background cues and unrelated tags, including those SMEditor cannot export. Formatting and comments inside a replaced field can change. SM timing edits support offset, BPM, stops and time signatures. SSC also supports delays, warps, fakes, scrolls, speeds, tick counts and combos. The editor keeps existing timing scopes. File management, song metadata, scripts and changing the split between song and chart timing are outside this view. Unsupported note encodings, malformed holds and ambiguous charts are rejected.
+Studio opens **SSC, SMA, SM and DWI** files. Every chart save produces SSC. Previewing a song or opening its editor leaves the files untouched.
 
-The editor asks before discarding unsaved changes. There is no automatic write to your song folder. Every confirmed save stores the original file in `StepMania-Video-Backups/<song ID>/`. **Undo save** restores the previous file, including after restarting the manager. Undo chart saves and video installations in reverse order for that song. Select the file most recently saved to undo a chart change. If the file changed elsewhere, the manager stops and keeps the backup.
+| Button | What happens |
+| --- | --- |
+| **Save chart** | Updates the selected chart in an existing SSC. Other difficulties and unrelated fields stay in place. |
+| **Save as SSC** | Creates a complete SSC beside the active SMA, SM or DWI. For example, editing one difficulty in `Dance.dwi` creates `Dance.ssc` with all the original difficulties and the requested edit. The original file stays unchanged. StepMania loads the SSC first. |
+| **Download SSC** | Exports a complete SSC through the browser when editing an alternate file or when the destination conflicts with another chart. Keep this download outside the song folder. The active song stays unchanged. |
+
+To add a difficulty, select an unused **Difficulty** for that layout, adjust **Meter** and choose **Save as new**. The SSC contains both the original and the edited difficulty. Save shared timing changes separately before copying. For a download, use **Download as new**.
+
+Studio supports standard Dance and Pump Single and Double charts. It preserves other layouts, including DWI Solo and Couple, when converting the whole song. The editor supports steps, difficulty, meter, offset, BPM, stops, delays, time signatures, warps, fakes, scrolls, speeds, tick counts and combos. The editor keeps the timing scope of each chart. Conversion translates DWI jumps, holds, tempo changes, freezes and millisecond gaps, and interprets SMA row positions and split timing. Formatting and comments can change in the new file. Studio rejects ambiguous charts and unsupported edits.
+
+Each confirmed save to the song folder backs up the original file in `StepMania-Video-Backups/<song ID>/`. **Undo save** restores a previous SSC edit. Undoing the initial conversion removes the generated SSC and returns to the original chart. Studio checks both files first and stops if either changed externally. Undo chart saves and video installations in reverse order, even after a restart. Separate browser downloads do not change the song or its undo history.
 
 ## Preview charts and footwork
 
@@ -94,7 +104,7 @@ Click **Charts & dance** on any song tile, including in **Each movie** view. The
 - Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right. A small shadow under each raised shoe fades away as the foot lands.
 - Choose **Video editor** to resume editing. Switching views pauses playback. The preview has its own timeline and leaves your video, trim points and editor song position alone.
 
-The preview reads Dance Single, Dance Double, Pump Single and Pump Double charts in SM and SSC files, including alternate files in the same folder. It uses the chart offset, BPM changes, stops, delays, warps and fake regions. Arrows scroll at a constant speed. Visual modifiers, keysound playback and legacy negative BPM tricks are outside this preview.
+The preview reads Dance Single, Dance Double, Pump Single and Pump Double charts in SSC, SMA, SM and DWI files, including alternate files in the same folder. It uses the chart offset, BPM changes, stops, delays, warps and fake regions. Arrows scroll at a constant speed. Visual modifiers, keysound playback and legacy negative BPM tricks are outside this preview.
 
 Footnotes plans the steps when you select a chart. You can review the arrows during planning. If the bot cannot plan a route, the chart stays available. If the local music is missing, the preview still runs and optional claps follow the chart. Footnotes shows one suggested way to play a chart and may flag moves that exceed its speed limit.
 
@@ -212,7 +222,7 @@ The preview uses an unmodified copy of StepMania’s [GameplayAssist clap.ogg](h
 
 [Editor screenshot](docs/screenshots/smeditor.png) · [Library shortcuts](docs/screenshots/chart-shortcuts.png)
 
-`web/chart-editor.js` gives the local frame a virtual SSC with a single difficulty and optional audio. `chartedit.py` compares the source revision, checks the note data and timing, and applies edits to byte ranges in the original file. The chart preview and editor use the same source keys. Tests include changing an 80 ms offset, checking sync, copying a Pump chart and restoring original hashes.
+`web/chart-editor.js` gives the local frame a virtual SSC with a single difficulty and optional audio. `chartedit.py` checks the source revision, validates note data and timing, and patches the selected fields in the SSC. For a legacy file, `legacy.py` first converts every difficulty into a single in-memory SSC. The chart preview and editor use the same source keys. Tests include changing an 80 ms offset, checking sync, copying a Pump chart and restoring original hashes.
 
 The checked-in runtime comes from [SMEditor bff17f0](https://github.com/tillvit/smeditor/tree/bff17f0839109acd5dbcbe6f2febca7002f3f20c). Its license and dependency notices are under `web/smeditor/`, with the Assistant font notice in `web/Assistant-OFL.txt`. To rebuild the editor, use Node.js 22.23 or compatible and a separate checkout of that revision.
 

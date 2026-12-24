@@ -3,6 +3,7 @@ from itertools import groupby
 import math
 import re
 
+import legacy
 from catalog import MUSIC, decode, local_file, read_chart, suffix
 
 
@@ -43,12 +44,20 @@ def sections(raw):
 
 def options(folder, song, key=None):
     """Look up by catalog indices only. Do not accept filenames from the client."""
+    error = None
+    found = False
     for index, name in enumerate(song["charts"]):
-        if suffix(name) not in (".ssc", ".sm"):
+        fmt = suffix(name)
+        if fmt not in legacy.FORMATS or (key is not None and not key.startswith(f"{index}/")):
             continue
-        if key is not None and not key.startswith(f"{index}/"):
+        try:
+            raw = read_chart(local_file(folder, name))
+            if fmt in (".sma", ".dwi"):
+                raw = legacy.to_ssc(raw, fmt)
+        except (ValueError, OSError) as exc:
+            # A damaged alternate must not hide a playable primary file.
+            error = f"Cannot read {name}. {exc}"
             continue
-        raw = read_chart(local_file(folder, name))
         for part, (tags, data) in enumerate(sections(raw)):
             layout = tags.get("STEPSTYPE", "").lower()
             if layout not in LANES or not data:
@@ -56,7 +65,10 @@ def options(folder, song, key=None):
             choice = dict(key=f"{index}/{part}", file=name, layout=layout,
                           difficulty=tags.get("DIFFICULTY", ""), meter=tags.get("METER", ""),
                           description=tags.get("CHARTNAME") or tags.get("DESCRIPTION", ""))
+            found = True
             yield choice, tags, data
+    if not found and error:
+        raise ValueError(error)
 
 
 def choices(folder, song):
