@@ -50,8 +50,9 @@ def browser_script(files):
 
 def prune(cache):
     # Thumbnails and the small catalog persist across sessions. Cap video scratch space at startup.
-    files = [p for p in cache.iterdir() if p.is_file() and not p.is_symlink()
-             and p.name.startswith(("upload-", "song-", "preview-", "cut-", "youtube-"))]
+    files = [p for p in cache.iterdir()
+             if p.name.startswith(("upload-", "song-", "preview-", "cut-", "youtube-"))
+             and p.is_file() and not p.is_symlink()]
     used = 0
     for file in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True):
         stat = file.stat()
@@ -88,11 +89,14 @@ class Manager:
                     self.scan_lock.release()
             threading.Thread(target=scan, daemon=True).start()
 
-    def list_songs(self):
-        info = self.catalog.info.copy()
-        info["readonly"] = self.readonly
-        if not info["scanning"]:
-            info["songs"] = list(self.catalog.items.values())
+    def list_songs(self, status_only=False):
+        with self.catalog.lock:
+            info = dict(self.catalog.info, revision=self.catalog.revision, readonly=self.readonly)
+            items = self.catalog.items
+        if info["scanning"]:
+            info["errors"] = []
+        if not status_only and (info["revision"] or not info["scanning"]):
+            info["songs"] = list(items.values())
             try:
                 info["footing"] = validate_footing(json.loads(self.footing_file.read_text(encoding="utf-8")))
             except (OSError, ValueError):
@@ -141,6 +145,11 @@ class Manager:
                 staged.replace(self.footing_file)
             return footing
         song = self.song(data["song"])
+        # An editor opened from the previous snapshot may still be showing
+        # different files at these movie or chart indices after a refresh.
+        if (action in ("charts", "chart", "local", "detail", "render")
+                and "stamp" in data and data["stamp"] != song["stamp"]):
+            raise ValueError("This song changed. Reopen it to use the latest files.")
         folder = self.catalog.folder(song)
         if action == "charts":
             return steps.choices(folder, song)
@@ -354,8 +363,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(WEB / "clap.ogg", "audio/ogg")
         if path in ("", "app.css"):
             return self.send_file(WEB / (path or "index.html"))
-        if path == "library":
-            result = app.list_songs()
+        if path in ("library", "library-status"):
+            result = app.list_songs(status_only=path == "library-status")
             result["release"] = {"current": self.server.version, "notice": self.server.notice,
                                  "ready": self.server.updater.pending if self.server.updater else None}
             return self.respond(result)

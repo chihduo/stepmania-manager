@@ -155,6 +155,7 @@ function filter(reset = true) {
   const byPack = byRoot.filter(s => !pack || s.pack === pack);
   const types = counts(byPack, "kind");
   types.push(["Needs attention", byPack.filter(protectedSong).length]);
+  if (kind && !types.some(([value]) => value === kind)) kind = "";
   choosing("roots", counts(songs, "root"), root, "All songs", v => {root = v; pack = kind = "";});
   choosing("packs", counts(byRoot, "pack"), pack, "All packs", v => {pack = v; kind = "";});
   choosing("kinds", types, kind, "All backgrounds", v => kind = v);
@@ -181,37 +182,80 @@ function filter(reset = true) {
   $("empty").hidden = rows.length !== 0;
   layout(reset);
 }
+// Replace the grid without disturbing a live preview, cut, or unsaved chart.
+let libraryRevision = -1;
+function showLibrary(result) {
+  const scroll = viewport.scrollTop;
+  const anchor = rows[Math.floor(scroll / stride) * columns];
+  const offset = scroll % stride;
+  songs = result.songs;
+  libraryRevision = result.revision;
+  readonly = result.readonly;
+  footing ??= result.footing;
+  if (root && !songs.some(s => s.root === root)) root = pack = kind = "";
+  if (pack && !songs.some(s => (!root || s.root === root) && s.pack === pack)) pack = kind = "";
+  filter(false);
+  if (scroll && anchor) {
+    const index = rows.findIndex(s => s.id === anchor.id && s.file === anchor.file);
+    viewport.scrollTop = index < 0 ? scroll : Math.floor(index/columns)*stride + offset;
+    paint();
+  }
+}
+
 async function scan(rescan) {
   if (scanning) return;
   scanning = true;
   $("rescan").disabled = true;
+  const progress = $("scanStatus"), warnings = $("warnings");
+  let startup;
   try {
-    if (rescan) await request("rescan", {});
+    if (rescan) {
+      warnings.hidden = true;
+      await request("rescan", {});
+    }
+    // One full response at startup, then just counts until a new revision
+    // is ready. An unchanged scan never reloads thousands of tiles.
+    let full = !rescan;
     while (true) {
-      const result = await request("library");
-      if (!result.scanning) {
-        if (managerVersion && result.release?.current !== managerVersion)
-          throw Error("The manager changed in another tab. Refresh this page.");
-        const initial = !managerVersion;
+      const previous = songs;
+      const result = await request(full ? "library" : "library-status");
+      if (managerVersion && result.release?.current !== managerVersion)
+        throw Error("The manager changed in another tab. Refresh this page.");
+      if (result.songs) {
+        // A save or undo finished while this response was in flight.
+        if (previous !== songs) continue;
+        if (!managerVersion) startup = result.release;
         managerVersion = result.release?.current || "";
-        songs = result.songs;
-        readonly = result.readonly;
-        footing ??= result.footing;
-        $("warnings").hidden = !result.errors.length;
-        $("warnings").textContent = result.errors.slice(0, 3).join("\n");
-        filter();
-        if (initial && managerVersion) queueMicrotask(() => updatePanel?.initialize(result.release));
+        showLibrary(result);
+      }
+      if (!result.scanning) {
+        if (libraryRevision !== result.revision) {
+          full = true;
+          continue;
+        }
+        if (result.errors.length) {
+          warnings.textContent = result.errors.slice(0, 3).join("\n");
+          warnings.hidden = false;
+        }
         return;
       }
-      $("total").textContent = "Scanning folders… " + pretty(result.count);
+      if (libraryRevision < 0) {
+        $("total").textContent = "Scanning folders… " + pretty(result.count);
+      } else {
+        progress.hidden = false;
+        progress.textContent = (rescan ? "Rescanning… " : "Checking for changes… ") + pretty(result.count);
+      }
+      full = false;
       await new Promise(done => setTimeout(done, 500));
     }
   } catch (e) {
-    $("warnings").hidden = false;
-    $("warnings").textContent = e.message + " Check the launcher and rescan.";
+    warnings.hidden = false;
+    warnings.textContent = e.message + " Check the launcher and rescan.";
   } finally {
+    progress.hidden = true;
     scanning = false;
     $("rescan").disabled = false;
+    if (startup) updatePanel?.initialize(startup);
   }
 }
 $("rescan").onclick = () => scan(true);
@@ -328,7 +372,7 @@ function startVideoEditor(session) {
   $("summary").textContent = info.join("\n");
   document.querySelector(".sources").scrollTop = 0;
   task("Reading song audio…", async () => {
-    const detail = await request("detail", {song:song.id});
+    const detail = await request("detail", {song:song.id, stamp:song.stamp});
     if (edit !== session) return;
     session.detail = detail;
     for (const {file, button} of choices) showModified(button, detail.movie_mtime_ms?.[file]);
@@ -448,7 +492,7 @@ function isDownload(action, label, backup) {
 function loadSource(action, args, label, button) {
   task(action === "youtube" ? "Downloading selected video and preparing a preview…" : "Preparing preview…", async session => {
     stopCut();
-    const source = await request(action, args instanceof File ? args : {song:session.song.id, ...args});
+    const source = await request(action, args instanceof File ? args : {song:session.song.id, stamp:session.song.stamp, ...args});
     if (edit !== session) return;
     session.source = source;
     session.label = label;
@@ -744,7 +788,7 @@ video.onerror = () => {
 
 $("render").onclick = () => task("Encoding and verifying a silent MP4…", async session => {
   stopCut();
-  const data = {song:session.song.id,key:session.source.key,start:start(),end:end(),
+  const data = {song:session.song.id,stamp:session.song.stamp,key:session.source.key,start:start(),end:end(),
                 fade:$("fade").checked,source:session.label,downloaded:session.downloaded};
   const result = await request("render",data);
   if (edit !== session) return;

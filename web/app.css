@@ -45,6 +45,7 @@ nav small{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}
 .library{display:flex;flex-direction:column;min-height:0}
 .tools{justify-content:space-between;padding:20px 24px 17px;flex-wrap:wrap}
 .tools>div:first-child{min-width:0}
+#scanStatus{margin-inline-start:6px;color:var(--green);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 h1,h2{font-size:23px;letter-spacing:-.5px;overflow-wrap:anywhere}
 #total,#where,#summary,#length,#sourceLabel,.size,.playbar,#status,.source small,.sub{font-size:13px;color:var(--soft)}
 .size{gap:6px}

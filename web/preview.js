@@ -337,7 +337,7 @@ function createChartPreview() {
     choice.disabled = true;
     $("chartMessage").textContent = "Reading charts…";
     try {
-      const charts = await request("charts", {song:edit.song.id});
+      const charts = await request("charts", {song:edit.song.id, stamp:edit.song.stamp});
       if (current !== pending) return;
       fillChartChoice(choice, charts);
       loadChart();
@@ -398,7 +398,7 @@ function createChartPreview() {
     $("chartMessage").textContent = "Reading steps and music…";
     edit.chartKey = choice.value;
     try {
-      const chart = await request("chart", {song:edit.song.id, key:choice.value});
+      const chart = await request("chart", {song:edit.song.id, stamp:edit.song.stamp, key:choice.value});
       if (current !== p) return;
       $("where").textContent = edit.song.path + " / " + chart.file;
       const timing = p.timing = chartTiming(chart.points);

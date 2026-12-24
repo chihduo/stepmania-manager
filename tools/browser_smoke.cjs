@@ -566,6 +566,27 @@ async function checkMovieDates(count) {
   assert.equal(visible, count);
 }
 
+async function testWarmStart() {
+  await waitFor("typeof rows!=='undefined' && scanning && rows.length===4856 && !$('scanStatus').hidden");
+  assert.ok(await evaluate("songs.some(s=>s.title==='Retired song') && $('rescan').disabled"));
+  await evaluate("$('scope').value='title';$('query').value='test song';$('query').dispatchEvent(new Event('input'))");
+  assert.equal(await evaluate("rows.length"), 1);
+  await clickSelector(".card");
+  await waitFor("!scanning && songs.length===4855 && edit && !edit.busy");
+  assert.ok(await evaluate("dialog.open && edit.song.title==='Test Song' && $('scanStatus').hidden"));
+  assert.deepEqual(await evaluate("[$('scope').value,$('query').value,rows.length]"), ["title","test song",1]);
+  assert.ok(await evaluate("!songs.some(s=>s.title==='Retired song')"));
+  await clickButton("close");
+  await waitFor("!edit");
+  await clickButton("clear");
+  // An unchanged manual scan should keep the same grid and scroll position.
+  await evaluate("viewport.scrollTop=800; paint(); window.tile=document.querySelector('.songTile'); window.topBefore=viewport.scrollTop");
+  await clickButton("rescan");
+  await waitFor("!scanning && !$('rescan').disabled");
+  assert.ok(await evaluate("tile.isConnected && viewport.scrollTop===topBefore && $('warnings').hidden"));
+  await evaluate("viewport.scrollTop=0;paint()");
+}
+
 async function testLibrarySearch() {
   await evaluate('window.searchLibrary = (scope, query) => {' +
     'const input = document.getElementById("query"), field = document.getElementById("scope");' +
@@ -645,6 +666,7 @@ async function test() {
   await send("Page.enable");
   await send("Page.navigate", {url});
   if (mode === "updates") return testUpdates();
+  await testWarmStart();
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
   await testSyncCheck();

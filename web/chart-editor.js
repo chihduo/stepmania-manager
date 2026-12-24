@@ -140,7 +140,7 @@ function createChartEditor() {
     choice.replaceChildren();
     message("Reading difficulties…");
     try {
-      const list = await request("charts", {song:edit.song.id});
+      const list = await request("charts", {song:edit.song.id, stamp:edit.song.stamp});
       if (current !== p) return;
       fillChartChoice(choice, list);
       await load(p, notice);
@@ -223,7 +223,7 @@ function createChartEditor() {
         status("Chart changed. Prepare the MP4 again before installing.");
       }
       $("undo").hidden = true;
-      request("detail", {song:session.song.id}).then(detail => {
+      request("detail", {song:session.song.id, stamp:session.song.stamp}).then(detail => {
         if (session !== edit || session.song.stamp !== result.song.stamp) return;
         session.detail = detail;
         warn("");

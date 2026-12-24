@@ -1,4 +1,5 @@
 """Scan both physical libraries and plan narrowly scoped background tag edits."""
+from contextlib import closing, nullcontext
 import hashlib
 import json
 import os
@@ -208,6 +209,43 @@ def subdirs(parent):
                       key=lambda p: p.name.casefold())
 
 
+def _record(folder, stamp, data):
+    """A cached record must still describe the physical song that was indexed."""
+    try:
+        song = json.loads(data)
+        rel = "/".join(folder.parts[-3:])
+        if (song["path"] == rel and song["id"] == digest(rel)[:24]
+                and song["root"] in ROOTS and song["root"] == folder.parts[-3]
+                and song["pack"] == folder.parts[-2] and stamp == CACHE_VERSION + song["stamp"]
+                and all(isinstance(song[k], list) and all(isinstance(v, str) for v in song[k])
+                        for k in ("charts", "movies", "targets"))
+                and song["chart"] in song["charts"]
+                and all(isinstance(song[k], str) for k in
+                        ("title", "artist", "subtitle", "chart_hash", "kind", "note", "block", "offset"))
+                and all(song[k] is None or isinstance(song[k], str) for k in ("music", "video", "thumb"))):
+            return song
+    except (TypeError, KeyError, ValueError):
+        pass
+    return None
+
+
+def _duplicates(songs):
+    # A duplicate is a property of the current library, never of a cached chart.
+    seen = {}
+    for song in songs.values():
+        key = song["path"].split("/", 1)[1].casefold()
+        other = seen.setdefault(key, song)
+        if other is not song:
+            other["block"] = song["block"] = DUPLICATE
+
+
+STORE_SONG = "INSERT OR REPLACE INTO songs(path, stamp, data) VALUES(?,?,?)"
+
+
+def _row(folder, song):
+    return str(folder), CACHE_VERSION + song["stamp"], json.dumps(song)
+
+
 class Catalog:
     def __init__(self, game, cache):
         self.game = game.resolve()
@@ -215,8 +253,51 @@ class Catalog:
         self.items = {}
         self.lock = threading.Lock()
         self.info = dict(scanning=False, count=0, errors=[])
-        with sqlite3.connect(self.db) as db:
-            db.execute("CREATE TABLE IF NOT EXISTS songs (path TEXT PRIMARY KEY, stamp TEXT, data TEXT)")
+        self.revision = 0  # Zero means we have no complete list to show yet.
+        self.cache_error = None
+        self.retry_snapshot = False
+        try:
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS songs (path TEXT PRIMARY KEY, stamp TEXT, data TEXT)")
+                # The old songs table can include deleted folders and other games.
+                # Publish membership and the matching song rows in one transaction.
+                db.execute("CREATE TABLE IF NOT EXISTS snapshots (game TEXT PRIMARY KEY, version TEXT, total INTEGER)")
+                db.execute("CREATE TABLE IF NOT EXISTS members (game TEXT, path TEXT, history TEXT, PRIMARY KEY(game,path))")
+                self._restore(db)
+        except sqlite3.Error as error:
+            # The index is optional. Even a damaged database must allow a live scan.
+            self.cache_error = (f"Library cache unavailable. {error}. "
+                                "If this persists, stop the manager and move library.sqlite out of the cache folder.")
+
+    def _restore(self, db):
+        game = str(self.game)
+        if not db.in_transaction:
+            db.execute("BEGIN")
+        header = db.execute("SELECT total FROM snapshots WHERE game=? AND version=?",
+                            (game, CACHE_VERSION)).fetchone()
+        if not header:
+            return
+        restored = {}
+        for path, history, stamp, data in db.execute(
+                "SELECT m.path, m.history, s.stamp, s.data FROM members m "
+                "LEFT JOIN songs s ON s.path=m.path WHERE m.game=? ORDER BY m.rowid", (game,)):
+            if not isinstance(path, str) or (history is not None and not isinstance(history, str)):
+                return
+            folder = Path(path)
+            # Validate paths lexically. Resolving every directory here would undo
+            # the benefit of a local snapshot, particularly for a Windows drive.
+            if folder.parent.parent.parent != self.game or ".." in folder.parts:
+                return
+            song = _record(folder, stamp, data)
+            if not song:
+                return
+            song["history"] = history
+            restored[song["id"]] = song
+        if len(restored) == header[0]:
+            _duplicates(restored)
+            self.items = restored
+            self.info["count"] = len(restored)
+            self.revision = 1
 
     def folder(self, song):
         folder = self.game / song["path"]
@@ -232,34 +313,100 @@ class Catalog:
             raise ValueError("The song changed. Rescan and review it again.")
         if now["block"] or song["block"]:
             raise ValueError(now["block"] or song["block"])
+        # A duplicate may have appeared since the saved list was made.
+        for root in ROOTS:
+            parent = self.game / root
+            if root != song["root"] and parent.is_dir() and not parent.is_symlink():
+                for pack in subdirs(parent):
+                    if (pack.name.casefold() == folder.parent.name.casefold()
+                            and any(p.name.casefold() == folder.name.casefold() for p in subdirs(pack))):
+                        raise ValueError(DUPLICATE)
         return folder
 
     def update(self, folder):
+        # Called under the manager's write lock after a save, install or undo.
         song = describe(folder, *listing(folder))
         previous = self.items.get(song["id"], {})
+        if not self.cache_error:
+            try:
+                with closing(sqlite3.connect(self.db)) as db, db:
+                    db.execute(STORE_SONG, _row(folder, song))
+            except sqlite3.Error as error:
+                # The actual file operation already succeeded.
+                self.info["errors"].append(f"Could not cache the updated song. {error}")
         song["history"] = previous.get("history")
         if previous.get("block") == DUPLICATE:
-            song["block"] = previous["block"]
+            song["block"] = DUPLICATE
         self.items = {**self.items, song["id"]: song}
+        self.revision += 1
         return song
 
     def scan(self):
         with self.lock:
+            baseline = self.items
             self.info = dict(scanning=True, count=0, errors=[])
+        try:
+            connection = nullcontext(None) if self.cache_error else closing(sqlite3.connect(self.db))
+            with connection as db:
+                # No write transaction or catalog lock during the filesystem walk.
+                result, pending = self._scan(db)
+                with self.lock:
+                    self._finish_scan(db, baseline, result, pending)
+        except Exception as error:
+            self.info["errors"].append(f"Library scan failed. {error}")
+        finally:
+            with self.lock:
+                if self.cache_error:
+                    self.info["errors"].append(self.cache_error)
+                self.info.update(scanning=False, count=len(self.items))
+
+    def _finish_scan(self, db, baseline, result, pending):
+        # A save after a folder was visited replaces its dictionary in items.
+        # Recheck just those folders and discard any older queued rows.
+        if baseline is not self.items:
+            for key, current in self.items.items():
+                if baseline.get(key) is current:
+                    continue
+                folder = self.folder(current)
+                song = describe(folder, *listing(folder))
+                if not song:
+                    raise ValueError("A saved song disappeared. Rescan the library.")
+                pending[key] = _row(folder, song)
+                song["history"] = result.get(key, current)["history"]
+                result[key] = song
+        _duplicates(result)
+        changed = not self.revision or result != self.items
+        if db is not None and (changed or pending or self.retry_snapshot):
             try:
-                with sqlite3.connect(self.db) as db:
-                    self._scan(db)
-            except Exception as error:
-                self.info["errors"].append(str(error))
-            finally:
-                self.info["scanning"] = False
+                with db:
+                    db.executemany(STORE_SONG, pending.values())
+                    if changed or self.retry_snapshot:
+                        self._publish(db, result)
+                self.retry_snapshot = False
+            except sqlite3.Error as error:
+                # Keep the live list usable. The next walk must retry membership
+                # even if no more songs have changed since the failed commit.
+                self.retry_snapshot = True
+                self.info["errors"].append(f"Could not save the library cache. {error}")
+        if changed:
+            self.items = result
+            self.revision += 1
+
+    def _publish(self, db, result):
+        game = str(self.game)
+        db.execute("DELETE FROM members WHERE game=?", (game,))
+        db.executemany("INSERT INTO members(game,path,history) VALUES(?,?,?)",
+                       ((game, str(self.game / s["path"]), s["history"]) for s in result.values()))
+        db.execute("INSERT OR REPLACE INTO snapshots(game,version,total) VALUES(?,?,?)",
+                   (game, CACHE_VERSION, len(result)))
 
     def _scan(self, db):
-        result, seen = {}, {}
-        for root in ROOTS:
-            parent = self.game / root
-            if not parent.is_dir() or parent.is_symlink():
-                continue
+        result, pending = {}, {}
+        parents = [self.game / root for root in ROOTS]
+        parents = [p for p in parents if p.is_dir() and not p.is_symlink()]
+        if not parents:
+            raise OSError("Song folders unavailable. Check the game folder and rescan.")
+        for parent in parents:
             for pack in subdirs(parent):
                 log = pack / "mv-backgrounds.log"
                 history = {}
@@ -272,20 +419,23 @@ class Catalog:
                     try:
                         names, stamp = listing(folder)
                         key = (str(folder), CACHE_VERSION + stamp)
-                        cached = db.execute("SELECT data FROM songs WHERE path=? AND stamp=?", key).fetchone()
-                        song = json.loads(cached[0]) if cached else describe(folder, names, stamp)
+                        song = None
+                        if db is not None:
+                            row = db.execute("SELECT data FROM songs WHERE path=? AND stamp=?", key).fetchone()
+                            if row:
+                                song = _record(folder, key[1], row[0])
                         if not song:
-                            continue
-                        if not cached:
-                            db.execute("INSERT OR REPLACE INTO songs VALUES(?,?,?)",
-                                       (*key, json.dumps(song)))
+                            song = describe(folder, names, stamp)
+                            if not song:
+                                continue
+                            pending[song["id"]] = _row(folder, song)
                         song["history"] = history.get(folder.name)
-                        relative = (pack.name, folder.name)
-                        other = seen.setdefault(str(relative).casefold(), song)
-                        if other is not song:
-                            other["block"] = song["block"] = DUPLICATE
                         result[song["id"]] = song
                         self.info["count"] = len(result)
                     except (ValueError, OSError) as error:
+                        # A transient drive failure should not erase a previously
+                        # indexed song from the last working snapshot.
+                        if isinstance(error, OSError) and digest(folder.relative_to(self.game).as_posix())[:24] in self.items:
+                            raise
                         self.info["errors"].append(f"{folder.name} — {error}")
-        self.items = result
+        return result, pending

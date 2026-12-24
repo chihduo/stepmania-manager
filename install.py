@@ -9,7 +9,7 @@ import tempfile
 import time
 import uuid
 
-from catalog import digest, local_file, patch, read_chart
+from catalog import CHARTS, digest, listing, local_file, patch, read_chart, suffix
 
 
 def hash_file(file):
@@ -121,8 +121,12 @@ def undo(catalog, song):
     movie = folder / name
     if movie.is_symlink() or (movie.exists() and hash_file(movie) != record["checksum"]):
         raise ValueError("The installed movie changed. Both versions were kept.")
-    for other in song["charts"]:
-        if other != chart.name and name.encode() in read_chart(local_file(folder, other)).lower():
+    # A chart added since the last snapshot may now depend on this movie.
+    names, _ = listing(folder)
+    for other in names:
+        if other == chart.name or suffix(other) not in CHARTS:
+            continue
+        if name.encode() in read_chart(local_file(folder, other)).lower():
             raise ValueError("Another chart now uses this movie. Both versions were kept.")
     save_record(journal, record, "restoring")
     if now != original:

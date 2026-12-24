@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 import threading
 import wave
+from unittest import mock
 from zipfile import ZipFile
 
 from bundle import build
@@ -64,6 +65,34 @@ def snapshot(folder):
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
 
 
+def warm_start(manager, game, cache):
+    # A song removed between launches should disappear after the check. Keep
+    # the scan pending until Chrome has opened a real song from the saved list.
+    cache.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=game / "Songs" / "Dance pack") as old:
+        (Path(old) / "Old.sm").write_text("#TITLE:Retired song;\n#NOTES:0000;\n")
+        seed = manager.Catalog(game, cache)
+        seed.scan()
+        assert len(seed.items) == 4856 and not seed.info["errors"]
+
+    opened = threading.Event()
+
+    class SlowCatalog(manager.Catalog):
+        def scan(self):
+            if not opened.wait(30):
+                raise TimeoutError("Could not open an editor from the saved library")
+            super().scan()
+
+    class TrialManager(manager.Manager):
+        def command(self, action, data):
+            if action == "detail":
+                opened.set()
+            return super().command(action, data)
+
+    with mock.patch.object(manager, "Catalog", SlowCatalog):
+        return TrialManager(game, cache, readonly=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--online", action="store_true", help="also try a live yt-dlp search and short download")
@@ -84,7 +113,7 @@ def main():
 
         folder = fixtures(game)
         original = snapshot(folder)
-        app = manager.Manager(game, Path(tmp) / "cache", readonly=False)
+        app = warm_start(manager, game, Path(tmp) / "cache")
         with manager.serve(app) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

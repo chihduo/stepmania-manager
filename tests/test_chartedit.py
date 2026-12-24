@@ -60,10 +60,12 @@ class Editing(unittest.TestCase):
         self.assertEqual(self.app.media.resolve(doc["audio"]), self.folder / "Track.ogg")
         before = self.file.read_bytes()
         self.assertEqual(self.save(CHANGE), "0/0")
+        self.assertEqual(manager.Catalog(self.root, self.root / "cache").items[self.song["id"]], self.song)
         self.assertEqual(self.file.read_bytes(), before.replace(b"\r\n0000\r\n", b"\r\n0010\r\n"))
         self.assertIn("Easy", self.open()["undo"])
         self.undo()
         self.assertEqual(before, self.file.read_bytes())
+        self.assertEqual(manager.Catalog(self.root, self.root / "cache").items[self.song["id"]], self.song)
         self.assertFalse(self.open()["undo"])
 
     def test_alias_and_wrong_difficulty(self):

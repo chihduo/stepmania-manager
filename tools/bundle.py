@@ -15,7 +15,7 @@ FILES = (
     *updates.runtime_files(ROOT),
     "web/footnotes/Footnotes-LICENSE.txt", "web/footnotes/Three-LICENSE.txt",
     "web/footnotes/StepMania-LICENSE.txt", "web/Assistant-OFL.txt",
-    "tests/test_manager.py", "tests/test_steps.py", "tests/test_chartedit.py", "tests/test_updates.py",
+    "tests/test_manager.py", "tests/test_cache.py", "tests/test_steps.py", "tests/test_chartedit.py", "tests/test_updates.py",
 )
 
 
