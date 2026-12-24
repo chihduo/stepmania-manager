@@ -61,9 +61,10 @@ Omit `--read-only` to enable confirmed chart saves, video installations and undo
 - For songs with several chart formats, the manager checks SSC before SMA, then SM and legacy formats. A single local movie can be picked automatically by StepMania. A script-generated `mv-bg.mp4` is labeled **Script**. The old script's pack log is displayed when available.
 - **Current background** shows each local video's last modified date and time in your browser's time zone. Reopen the editor to refresh these timestamps.
 - Click a local movie to preview or recut it, or choose a video file from Windows. The source limit is 1 GiB. Use media you have permission to use.
-- The button switches between **Search** for keywords and **Load** for a YouTube link as you type or paste. Pasting a link replaces the suggested song name. Press **Enter** or click **Load** to preview that video directly. You can use a watch, Shorts, live, embed or `youtu.be` link, with or without `https://`. A video link that includes a playlist loads only that video.
+- The button switches between **Search** for keywords and **Load** for a YouTube link as you type or paste. Pasting a link replaces the suggested song name. Press **Enter** or click **Load** to download that video for editing. You can use a watch, Shorts, live, embed or `youtu.be` link, with or without `https://`. A video link that includes a playlist loads only that video.
 - **Search** shows up to ten YouTube candidates at a time. Scroll to the bottom of the list and click **Load more** to append the next batch. Earlier videos stay in place and duplicates are skipped. Edit the query and press **Search** to start a fresh list. Neither action changes your selected video or trim points.
-- Click the external link icon (↗) in the upper right of a YouTube result to watch it in a new tab. Your current preview and trim points stay in place. Clicking the thumbnail or title downloads the video for editing.
+- Click **▶** on a result to stream it with its original audio in the editor. Select another **▶** to compare videos. If playback does not start, press Play inside the player. If embedding is unavailable, **Open on YouTube** opens the current video in a new tab.
+- **Back to editor** returns to your paused movie and local song at their previous positions. Your trim points, sync setting and prepared MP4 stay intact. Click a result’s thumbnail or title to download it for editing.
 - Each YouTube result shows the **download resolution** and frame rate when available. Hover over the result for the pixel dimensions. If YouTube offers a higher resolution, it appears alongside the download quality. The manager still downloads up to 1080p.
 - You can select a result while **Checking quality…** is visible. The manager looks up format metadata in the background and remembers successful checks during the session. **Quality unavailable** means the lookup failed. You can still select the video or repeat the search to retry.
 
@@ -136,7 +137,7 @@ Drag the song slider to any point and click **Play song**. You can listen before
 
 **Sync video and song** starts checked each time you open the editor. It works with local movies, YouTube downloads and prepared MP4s. **Play cut** starts at the trim point. **Play song** starts at the song slider and brings the video along when that position falls within the cut. The video’s own play button also starts the song. If you seek the song outside the cut, it continues on its own.
 
-Uncheck **Sync video and song** to listen and scrub the video independently while finding cut points. Your choice stays in effect while you compare videos or switch tabs for this song. The checkbox stays visible but is disabled when the local song audio is unavailable. Sync and seeking leave trim points and prepared MP4s unchanged.
+Uncheck **Sync video and song** to listen and scrub the video independently while finding cut points. Your choice stays in effect while you compare videos or switch tabs for this song. The checkbox is disabled when local song audio is unavailable. While YouTube is streaming, Studio pauses local playback and hides these controls. Sync and seeking leave trim points and prepared MP4s unchanged.
 
 ## Trim and save
 
@@ -159,7 +160,7 @@ Installation is limited to a single unambiguous SM or SSC chart file with resolv
 
 ## Local storage and tests
 
-The server listens only on 127.0.0.1 with a random session URL. Keep that link private. Online searches send your query to YouTube via yt-dlp. Local file selection sends the file to the local server. The app never reads profile statistics or sends them anywhere.
+The server listens only on 127.0.0.1 with a random session URL. Keep that link private. Online searches send your query to YouTube via yt-dlp. Clicking **▶** loads the selected video in YouTube’s privacy-enhanced player. The player request shares the local server address and port as its referrer and omits the private session path. Local file selection sends the file to the local server. The app never reads profile statistics or sends them anywhere.
 
 The launcher prints its cache path, normally `~/.cache/stepmania-video/<game ID>/` in WSL. The library snapshot and per-song index share `library.sqlite`. If the database is damaged, stop the manager and move just `library.sqlite` out of that directory. The next launch rebuilds the catalog while keeping thumbnails and the footing preferences in `footing.json`. Clearing the entire cache resets your footing choices. At startup the app removes media scratch files older than seven days or beyond a 3 GiB budget. During editing, allow room for the source, a preview and the rendered file. You can clear the printed cache directory after stopping the app. Backups are separate from this cache.
 

@@ -233,6 +233,7 @@ class Handler(BaseHTTPRequestHandler):
                              "base-uri 'none'; frame-ancestors 'self'; form-action 'none'")
         else:
             self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https://i.ytimg.com; "
+                             "frame-src 'self' https://www.youtube-nocookie.com/embed/; "
                              "style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         super().end_headers()
 

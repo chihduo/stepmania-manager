@@ -304,6 +304,12 @@ class Library(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = server.origin + server.prefix
+        with urllib.request.urlopen(url) as reply:
+            self.assertEqual(reply.headers["Referrer-Policy"], "no-referrer")
+            self.assertIn("frame-src 'self' https://www.youtube-nocookie.com/embed/;",
+                          reply.headers["Content-Security-Policy"])
+        with urllib.request.urlopen(url + "smeditor/app/index.html") as reply:
+            self.assertNotIn("youtube", reply.headers["Content-Security-Policy"])
         with urllib.request.urlopen(url + "library") as reply:
             self.assertEqual(json.load(reply)["count"], 1)
         for script, marker in (("app.js", b"function createChartPreview"), ("dance-worker.js", b"Footnotes.prepare")):

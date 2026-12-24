@@ -77,12 +77,13 @@
         <button id="searchAction" type="submit">Search</button>
       </form>
       <label class="file">＋ Choose a local video<input id="upload" type="file" accept="video/*,.avi,.mkv,.flv,.wmv"></label>
-      <template id="youtubeLink">
-        <a target="_blank" rel="noopener noreferrer" title="Open the original video on YouTube in a new tab">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M14 3h7v7M21 3 10 14"/>
+      <template id="youtubePreviewButton">
+        <button type="button" class="previewButton" aria-pressed="false" aria-controls="youtubePreview" title="Preview here with YouTube audio">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M10 7.5 17 12l-7 4.5z"/>
           </svg>
-        </a>
+        </button>
       </template>
       <div id="matches"></div>
       <div id="matchFooter" class="row" hidden>
@@ -90,7 +91,15 @@
         <button type="button" id="loadMore" aria-controls="matches">Load more</button>
       </div>
     </div>
-    <div class="edit">
+    <section class="edit" id="youtubePreview" aria-labelledby="youtubeTitle" hidden>
+      <div class="row">
+        <button type="button" id="backToEditor"><span aria-hidden="true">←</span> Back to editor</button>
+        <a id="openYouTube" target="_blank" rel="noopener noreferrer">Open on YouTube <span aria-hidden="true">↗</span></a>
+      </div>
+      <div id="youtubePlayer"></div>
+      <h2 id="youtubeTitle"></h2>
+    </section>
+    <div class="edit" id="videoEditor">
       <div class="player">
         <video id="video" controls muted playsinline preload="metadata" aria-label="Source video"></video>
         <audio id="audio" preload="auto"></audio>

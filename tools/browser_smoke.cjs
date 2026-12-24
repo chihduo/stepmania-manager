@@ -11,7 +11,7 @@ const chrome = spawn(browser, [
 ], {stdio:["ignore", "ignore", "inherit", "pipe", "pipe"]});
 
 let id = 0, sessionId, buffer = "";
-const pending = new Map();
+const pending = new Map(), embeds = [];
 function send(method, params = {}) {
   return new Promise((resolve, reject) => {
     pending.set(++id, {resolve, reject});
@@ -30,6 +30,13 @@ chrome.stdio[4].on("data", chunk => {
       pending.delete(msg.id);
       if (msg.error) p.reject(msg.error);
       else p.resolve(msg.result);
+    } else if (msg.method === "Fetch.requestPaused") {
+      // Serve a blocked embed locally so this test needs no external player or video.
+      const {requestId, request} = msg.params;
+      embeds.push(request);
+      send("Fetch.fulfillRequest", {requestId, responseCode:200,
+        responseHeaders:[{name:"Content-Type", value:"text/html"}],
+        body:Buffer.from("<p>Embedding unavailable</p>").toString("base64")});
     } else if (msg.method === "Page.javascriptDialogOpening") {
       send("Page.handleJavaScriptDialog", {accept:true});
     }
@@ -130,7 +137,8 @@ async function independentPlayback() {
 async function testVideoSearch() {
   const title = "Candidate 1 — Official music video with an extended introduction and a live dance performance";
   const channel = "ExtraLongChannelNameWithoutSpacesForTestingFullVideoDetails";
-  const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
+  await send("Fetch.enable", {patterns:[{urlPattern:"https://www.youtube-nocookie.com/embed/*"}]});
+  const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime, video.currentSrc, syncToggle.checked, $('fade').checked, edit.cut]";
   const before = await evaluate(state);
   // Append while quality checks are pending. Simulate a transient failure
   // and a ranking change that repeats a video on the next page.
@@ -176,27 +184,51 @@ async function testVideoSearch() {
   await waitFor("!edit.busy && $('matches').childElementCount===6");
   assert.ok(await evaluate("firstResult===$('matches').firstChild && checks.length===3 && $('loadMore').hidden"));
   assert.ok(await evaluate("$('matchCount').textContent.includes('6 videos') && $('matchCount').textContent.includes('End of results')"));
-  // The separate link works even on a newly appended result awaiting quality data.
+  // Stream a newly appended result while quality checks are still pending.
   const watch = "https://www.youtube.com/watch?v=1234567890";
-  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#matches a'), a=>a.href)"),
-    [1,2,3,4,5,6].map(i => watch + i));
-  assert.ok(await evaluate(`[...document.querySelectorAll('#matches a')].every(a =>
-    !a.textContent.trim() && a.querySelector('svg[aria-hidden=true]')?.getBoundingClientRect().width>0 &&
-    a.getAttribute('aria-label').includes(a.parentElement.querySelector('b').textContent) &&
-    a.title.includes('new tab') && a.target==='_blank' && a.relList.contains('noopener') &&
-    a.relList.contains('noreferrer') && !a.closest('button'))`));
-  await clickSelector("#matches > :last-child a");
+  assert.equal(await evaluate("document.querySelectorAll('#matches .previewButton').length"), 6);
+  assert.ok(await evaluate(`[...document.querySelectorAll('#matches .previewButton')].every(b =>
+    !b.textContent.trim() && b.querySelector('svg[aria-hidden=true]')?.getBoundingClientRect().width>0 &&
+    b.getAttribute('aria-label').includes(b.parentElement.querySelector('b').textContent) &&
+    b.getAttribute('aria-pressed')==='false' && !b.closest('.source'))`));
+  assert.equal(embeds.length, 0);
+  async function preview(index, id = index) {
+    const count = embeds.length;
+    await clickSelector("#matches > :nth-child(" + index + ") .previewButton");
+    for (let i=0; i<50 && embeds.length===count; i++) await sleep(50);
+    assert.equal(embeds.length, count+1);
+    const request = embeds[count], src = new URL(request.url);
+    assert.equal(src.origin + src.pathname, "https://www.youtube-nocookie.com/embed/1234567890" + id);
+    assert.equal(src.searchParams.get("autoplay"), "1");
+    assert.equal(request.headers.Referer || request.headers.referer, new URL(url).origin + "/");
+    assert.equal(await evaluate("$('openYouTube').href"), watch + id);
+    assert.ok(await evaluate(`$('videoEditor').hidden && !$('youtubePreview').hidden &&
+      document.querySelectorAll('#youtubePlayer iframe').length===1 && video.paused && audio.paused &&
+      document.querySelectorAll('#matches [aria-pressed=true]').length===1`));
+  }
+  await preview(6);
+  await evaluate("window.firstFrame=$('youtubePlayer').firstChild");
+  await preview(1);
+  assert.ok(await evaluate("!firstFrame.isConnected && !$('youtubeTitle').hidden"));
+  assert.equal(await evaluate("$('youtubeTitle').textContent"), title);
+  assert.equal(await evaluate("location.href"), url);
+  assert.deepEqual(await evaluate("downloads"), []);
+  assert.ok(await evaluate(`$('openYouTube').target==='_blank' &&
+    $('openYouTube').relList.contains('noopener') && $('openYouTube').relList.contains('noreferrer')`));
+  await clickButton("openYouTube");
   let tab;
   for (let i=0; i<50 && !tab; i++) {
     const {targetInfos} = await send("Target.getTargets");
-    tab = targetInfos.find(t => t.type==="page" && t.url===watch+"6");
+    tab = targetInfos.find(t => t.type==="page" && t.url===watch+"1");
     if (!tab) await sleep(50);
   }
-  assert.ok(tab, "The external link icon should open the original video in a new tab");
+  assert.ok(tab, "The fallback should open the current preview on YouTube");
   await send("Target.closeTarget", {targetId:tab.targetId});
-  assert.equal(await evaluate("location.href"), url);
-  assert.deepEqual(await evaluate("downloads"), []);
+  await clickButton("backToEditor");
+  assert.ok(await evaluate(`!$('videoEditor').hidden && $('youtubePreview').hidden && !$('youtubePlayer').firstChild &&
+    !document.querySelector('#matches [aria-pressed=true]') && document.activeElement===firstResult.querySelector('.previewButton')`));
   assert.deepEqual(await evaluate(state), before);
+  assert.deepEqual(await evaluate("downloads"), []);
   await evaluate("checks[1]({height:720}); checks[0]({width:1920,height:1080,fps:59.94,max_height:2160}); checks[2]({})");
   await waitFor("checks.length===6");
   await evaluate("checks[3]({height:480,fps:30}); checks[4]({height:720}); checks[5]({height:1080})");
@@ -210,7 +242,7 @@ async function testVideoSearch() {
     await send("Emulation.setDeviceMetricsOverride", {width, height:780, deviceScaleFactor:1, mobile:false});
     assert.ok(await evaluate(`[...firstResult.querySelectorAll('b, small, .quality')].every(el =>
       el.clientWidth>0 && el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight &&
-      el.getBoundingClientRect().right<=firstResult.querySelector('a').getBoundingClientRect().left)`),
+      el.getBoundingClientRect().right<=firstResult.querySelector('.previewButton').getBoundingClientRect().left)`),
       "Full video details should fit beside the icon at width " + width);
   }
   await send("Emulation.clearDeviceMetricsOverride");
@@ -220,10 +252,18 @@ async function testVideoSearch() {
   await waitFor("!edit.busy && checks.length===7 && $('matches').childElementCount===1");
   assert.deepEqual(await evaluate("pages"), [["Demo",0], ["Demo",10], ["Demo",10], ["Refined",0]]);
   assert.deepEqual(await evaluate(state), before);
-  assert.equal(await evaluate("$('matches').querySelector('a').href"), watch + "5");
-  await evaluate("checks[6]({height:720}); $('matches').querySelector('button').click()");
+  await evaluate("checks[6]({height:720}); video.play(); audio.play()");
+  await waitFor("!audio.paused && !video.paused");
+  await preview(1, 5);
+  await clickButton("chartTab");
+  assert.ok(await evaluate("!$('youtubePlayer').firstChild && $('youtubePreview').hidden"));
+  await clickButton("videoTab");
+  await preview(1, 5);
+  await evaluate("$('matches').querySelector('.source').click()");
   await waitFor("!edit.busy && edit.label.startsWith('Candidate 5') && video.readyState>=2");
   assert.deepEqual(await evaluate("downloads"), [watch + "5"]);
+  assert.ok(await evaluate("!$('youtubePlayer').firstChild && !$('videoEditor').hidden"));
+  await send("Fetch.disable");
 
   // Pasting a shared video replaces the suggested text. Only submission loads it.
   const short = "https://youtu.be/abcDE_123-4?si=share";

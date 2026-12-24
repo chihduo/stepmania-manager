@@ -406,6 +406,45 @@ function stopCut() {
   $("play").textContent = "▶  Play cut";
 }
 
+// Leave the local media elements and trim controls mounted while YouTube plays.
+function closeYouTubePreview(restoreFocus = false) {
+  const trigger = edit?.previewButton;
+  if (!trigger) return;
+  $("youtubePlayer").replaceChildren();
+  $("youtubePreview").hidden = true;
+  $("videoEditor").hidden = false;
+  $("openYouTube").removeAttribute("href");
+  trigger.setAttribute("aria-pressed", "false");
+  edit.previewButton = null;
+  if (restoreFocus) ($("matches").hidden ? $("terms") : trigger).focus();
+}
+
+function previewYouTube(item, url, trigger) {
+  if (edit.previewButton === trigger) return closeYouTubePreview(true);
+  if (edit.busy) return warn("Please wait for the current operation to finish.");
+  stopCut();
+  audio.pause();
+  edit.previewButton?.setAttribute("aria-pressed", "false");
+  edit.previewButton = trigger;
+  trigger.setAttribute("aria-pressed", "true");
+  $("videoEditor").hidden = true;
+  $("youtubePreview").hidden = false;
+  $("youtubeTitle").textContent = item.title;
+  $("openYouTube").href = url;
+
+  const frame = node("iframe");
+  frame.title = "YouTube preview of " + item.title;
+  // YouTube requires a referrer. Only send the origin, never the private session path.
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  frame.allow = "autoplay; encrypted-media; picture-in-picture";
+  frame.allowFullscreen = true;
+  frame.src = "https://www.youtube-nocookie.com/embed/" + item.id + "?autoplay=1&playsinline=1";
+  $("youtubePlayer").replaceChildren(frame);
+  $("backToEditor").focus({preventScroll:true});
+  $("youtubePreview").scrollIntoView({block:"nearest"});
+}
+$("backToEditor").onclick = () => closeYouTubePreview(true);
+
 // Change the view before starting any chart, canvas or worker initialization.
 // A failed preview must always leave the editor and its other tab usable.
 function updateVideoUndo(record) {
@@ -436,6 +475,7 @@ function switchView(charts) {
     }
     return;
   }
+  closeYouTubePreview();
   stopCut();
   audio.pause();
   if (editing) {
@@ -467,9 +507,15 @@ $("editTab").onclick = () => { if ($("editPanel").hidden) switchView("edit"); };
 function canCloseEditor() {
   return !edit?.writing && (!chartEditor || chartEditor.canLeave());
 }
-dialog.oncancel = e => { if (!canCloseEditor()) e.preventDefault(); };
+dialog.oncancel = e => {
+  if (edit?.previewButton) {
+    e.preventDefault();
+    closeYouTubePreview(true);
+  } else if (!canCloseEditor()) e.preventDefault();
+};
 $("close").onclick = () => { if (canCloseEditor()) dialog.close(); };
 dialog.onclose = () => {
+  closeYouTubePreview();
   stopCut();
   audio.pause();
   edit = null;
@@ -494,6 +540,7 @@ function isDownload(action, label, backup) {
 
 function loadSource(action, args, label, button) {
   task(action === "youtube" ? "Downloading selected video and preparing a preview…" : "Preparing preview…", async session => {
+    closeYouTubePreview();
     stopCut();
     const source = await request(action, args instanceof File ? args : {song:session.song.id, stamp:session.song.stamp, ...args});
     if (edit !== session) return;
@@ -585,6 +632,7 @@ function searchVideos(more) {
   if (/^(?:[\w+.-]+:)?\/\//.test(query)) return warn("Paste a YouTube video link or enter search terms.");
   task(more ? "Loading more YouTube videos…" : "Searching YouTube…", async session => {
     if (!more) {
+      closeYouTubePreview();
       session.search = {query, next:null, ids:new Set(), queue:[], workers:0};
       $("matches").replaceChildren();
       updateSearchControls();
@@ -602,11 +650,11 @@ function searchVideos(more) {
       const button = sourceButton("https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg",
         item.title, detail, selected => loadSource("youtube", {url}, item.title + " [" + item.id + "]", selected));
       button.querySelector("b").after(node("span", "Checking quality…", "quality"));
-      const link = $("youtubeLink").content.firstElementChild.cloneNode(true);
-      link.href = url;
-      link.setAttribute("aria-label", "Open " + item.title + " on YouTube in a new tab");
+      const preview = $("youtubePreviewButton").content.firstElementChild.cloneNode(true);
+      preview.setAttribute("aria-label", "Preview " + item.title + " here with YouTube audio");
+      preview.onclick = () => previewYouTube(item, url, preview);
       const result = node("div", undefined, "youtubeResult");
-      result.append(button, link);
+      result.append(button, preview);
       $("matches").append(result);
       search.queue.push({url, button});
     }
@@ -618,8 +666,7 @@ function searchVideos(more) {
     if (!firstNew) return next != null ? "No new videos in this batch. Try Load more or change the search." :
       (previous ? "No more videos found. Try changing the search." : "No matches. Edit the search or paste a video link.");
     if (more && !$("videoPanel").hidden) firstNew.scrollIntoView({block:"start"});
-    return next != null ? "Select a video to preview it or choose Load more below the results." :
-      "Select a result to download and preview it. Check the artist and song version.";
+    return "Use ▶ to preview here. Select the thumbnail or title to download for editing.";
   });
 }
 $("terms").oninput = updateSearchControls;
@@ -841,6 +888,7 @@ function writeSong(action) {
     (end()-start() < edit.detail.duration - 0.1 ? "This clip ends before the song does.\n\n" : "");
   if (!confirm(description + "\n" + s.path + "\n\nClose StepMania before continuing.")) return;
   task("Verifying and updating this song…", async session => {
+    closeYouTubePreview();
     stopCut();
     audio.pause();
     const updated = await request(action, {song:s.id,stamp:s.stamp,ref:session.cut?.ref,confirm:true});
