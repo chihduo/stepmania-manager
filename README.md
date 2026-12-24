@@ -100,7 +100,7 @@ Click **Charts & dance** on any song tile, including in **Each movie** view. The
 - **Charts & dance** opens paused at **0:00.0** each time, including when you return from **Video editor**. Drag the timeline to inspect any passage, or click **First step** to jump to one second before the first playable note when possible.
 - **Skin** changes the scrolling notes and the markings under the dancer without interrupting playback. The preview uses **StepMania** artwork from your game’s `NoteSkins/` folder by default. If those images are missing or incompatible, **SMEditor** supplies SM4 for Dance and Fiesta for Pump. Choose **Simple** for the original shapes. Your choice lasts until you reload the page.
 - Check **Claps** beside **First step** to hear StepMania’s clap on taps, lifts and the start of holds or rolls. A jump gets one clap. The checkbox starts off and keeps your choice across songs until you reload the page. It also works when the song audio is missing.
-- Change **Speed** from 0.5× to 1.25× to study the same footwork at different speeds. Changing the chart keeps your place in the song.
+- Choose **Speed** from 0.5× to 1.25×. Changing speed or switching charts keeps your place in the song.
 - Drag the dancer to rotate the camera. Use the mouse wheel to zoom and **Reset view** to return to the original angle. Blue marks the left foot and gold marks the right. A small shadow under each raised shoe fades away as the foot lands.
 - Choose **Video editor** to resume editing. Switching views pauses playback. The preview has its own timeline and leaves your video, trim points and editor song position alone.
 
@@ -128,7 +128,9 @@ This is a preview only. The manager leaves the song files and game settings unch
 
 ### Choose the dancer’s footing
 
-In **Charts & dance**, change **Footing** while playing or paused. The new plan picks up at the current position and keeps your camera angle. The fast step count uses the original song speed, so slowing down playback lets you study the same steps.
+In **Charts & dance**, change **Footing** or **Speed** while playing or paused. Footnotes replans the steps and updates the fast step count at the selected speed. The new plan picks up at the current position and keeps your camera angle.
+
+When a new arrow overlaps an ending hold and would require a third panel, the foot taking the step can leave its hold up to **200 ms early**. Other holds stay pressed. The dancer keeps even a short hold for at least half its duration. For example, a 125 ms overlap at 1× lasts 250 ms at 0.5×, so the slower preview may require pressing two panels with one foot. The chart and its hold lengths stay unchanged.
 
 | Footing | How the dancer moves |
 | --- | --- |
@@ -243,7 +245,7 @@ The [Dance preview](docs/screenshots/charts.png) uses the installed StepMania sk
 
 The Pump preview adapts the lane assignment and reach checks in [StepMania’s NoteDataUtil.cpp](https://github.com/chihduo/stepmania/blob/599108fe90bc83d7490349ef02399f793c54b3e9/src/NoteDataUtil.cpp). The server sends two column maps with each Pump chart. The browser can switch layouts without fetching the chart again.
 
-The adapter in tools/footnotes/ derives from [StepMania’s Footnotes runtime](https://github.com/chihduo/stepmania/tree/599108fe90bc83d7490349ef02399f793c54b3e9/Utils/Footnotes). The bundle uses [Footnotes db54eab](https://github.com/chihduo/footnotes/tree/db54eab12493911fcbd6cf46310afea8ea8dba65) and Three.js 0.187.0. The head and hands use the CC0 MakeHuman base mesh. License notices are in web/footnotes/.
+The adapter in tools/footnotes/ derives from [StepMania’s Footnotes runtime](https://github.com/chihduo/stepmania/tree/599108fe90bc83d7490349ef02399f793c54b3e9/Utils/Footnotes). The bundle uses [Footnotes 2d7f60c](https://github.com/chihduo/footnotes/tree/2d7f60cfd7f9981556392f6f055e78e77564ccbf) and Three.js 0.187.0. The head and hands use the CC0 MakeHuman base mesh. License notices are in web/footnotes/.
 
 The checked-in worker runs offline. To regenerate it, use Node.js 22.12 or later and a Footnotes checkout at the revision above with its dependencies installed by `npm ci`. Run these commands from the manager repository.
 

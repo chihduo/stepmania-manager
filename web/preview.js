@@ -513,11 +513,10 @@ function createChartPreview() {
         }
         if (p.dirty) sample(p);
       };
-      // Speed is a review control. Show the same planned footwork in slow motion.
       const moves = {...footing.moves};
       for (const key of edit.allowedMoves) moves[key] = "allow";
       worker.postMessage({footing:{style:footing.style, moves},
-        chart:{layout:chart.layout, notes:chart.notes, points:chart.points, end:p.duration, rate:1}});
+        chart:{layout:chart.layout, notes:chart.notes, points:chart.points, end:p.duration, rate:p.rate}});
     } catch (error) { fail(error.message); }
   }
 
@@ -581,11 +580,14 @@ function createChartPreview() {
   $("firstStep").onclick = () => setPosition(current.first);
   rate.onchange = () => {
     const p = current;
-    if (!p?.field) return;
+    const nextRate = Number(rate.value);
+    if (!p?.field || p.rate === nextRate) return;
     p.offset = position(p);
     p.started = performance.now();
     claps.reset(p.offset);
-    music.playbackRate = p.rate = Number(rate.value);
+    music.playbackRate = p.rate = nextRate;
+    // Footnotes measures the hold release window and foot speed in real time.
+    prepareDancer(p);
   };
   $("chartPlay").onclick = () => {
     const p = current;

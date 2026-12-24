@@ -432,6 +432,29 @@ async function testFooting() {
   assert.deepEqual(await evaluate("footing.moves"), {swing:"default", crossed:"default", bracket:"exclude"});
 }
 
+async function testHoldRelease() {
+  assert.equal(await evaluate("searchLibrary('title','Fixture 0010')"), 1);
+  await clickSelector(".chartShortcut");
+  await waitFor(planned);
+  assert.ok(await evaluate("$('footingNotice').hidden && $('fastSteps').textContent"));
+  await evaluate("$('chartSeek').value=1; $('chartSeek').dispatchEvent(new Event('input'))");
+  await waitFor("!$('chartAudio').seeking && $('chartAudio').currentTime===1");
+  // Half speed stretches the overlap to 250 ms. Replan while paused, then
+  // change speed during playback and make sure the original audio continues.
+  await evaluate("$('chartRate').value='0.5'; $('chartRate').dispatchEvent(new Event('change'))");
+  await waitFor(planned + " && !$('footingNotice').hidden");
+  assert.ok(await evaluate("$('footingNote').textContent.includes('beat 2') && !$('fastSteps').textContent"));
+  assert.ok(await evaluate("$('chartAudio').paused && $('chartAudio').currentTime===1"));
+  await clickButton("chartPlay");
+  await waitFor("$('chartAudio').currentTime>1.1");
+  await evaluate("$('chartRate').value='1.25'; $('chartRate').dispatchEvent(new Event('change'))");
+  await waitFor(planned + " && $('footingNotice').hidden && $('fastSteps').textContent");
+  assert.ok(await evaluate("!$('chartAudio').paused && $('chartAudio').playbackRate===1.25 && $('chartAudio').currentTime>1.1"));
+  await clickButton("close");
+  await waitFor("!edit");
+  await clickButton("clear");
+}
+
 async function testMoveConflict() {
   await evaluate("$('chartChoice').selectedIndex=3; $('chartChoice').dispatchEvent(new Event('change'))");
   await waitFor(planned + " && !$('footingNotice').hidden");
@@ -911,6 +934,7 @@ async function test() {
   await testLibrarySearch();
   await testDwiInstall();
   await testLegacyCharts();
+  await testHoldRelease();
   await testSyncCheck();
   await evaluate("viewport.scrollTop = viewport.scrollHeight");
   await waitFor("drawn.has(4854)");

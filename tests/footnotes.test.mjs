@@ -104,14 +104,55 @@ test("each exclusion reports the first blocked beat, including before the first 
   }
 })
 
-test("shadows fade independently, disappear at contact and stay smaller than the sole", () => {
-  const chart = song([[0, 3], [1, 2], [0], [3], [1, 3], [0, 2]])
-  assert.ok(Footnotes.prepare(chart, seconds, beat).ready)
+function overlappingHolds(tailBeat, rate = 1) {
+  const chart = song([[1, 3], [], [0], [2]])
+  chart.rate = rate
+  Object.assign(chart.notes[0], { type: "Hold", hold: tailBeat })
+  Object.assign(chart.notes[1], { type: "Hold", hold: 4 })
+  return chart
+}
+
+test("the moving foot may leave a hold up to 200 ms early at the selected speed", () => {
+  for (const rate of [.5, .75, 1, 1.25]) {
+    // The tap at beat 2 needs the foot on Down. Right remains held until beat 4.
+    const chart = overlappingHolds(2 + beat(.199 * rate), rate)
+    const original = structuredClone(chart.notes)
+    const { parity } = Footnotes.planMovement(chart, seconds, beat)
+    assert.equal(parity.moveConflict, undefined)
+    const [, head, tap] = parity.states
+    assert.equal(tap.action[0], head.action[1])
+    assert.equal(tap.action[1], 0)
+    assert.equal(tap.action[3], head.action[3])
+    assert.equal(tap.releasedHolds.get(1), seconds(chart.notes[0].hold) - .2 * rate)
+    assert.deepEqual(chart.notes, original)
+
+    const longer = overlappingHolds(2 + beat(.201 * rate), rate)
+    const blocked = Footnotes.planMovement(longer, seconds, beat)
+    assert.deepEqual(blocked.parity.moveConflict, { beat: 2, moves: ["bracket"] })
+  }
+})
+
+test("the dancer keeps the supporting foot down during a hold transfer in every style", () => {
+  for (const style of styles) {
+    for (const rate of [.5, .75, 1, 1.25]) {
+      const plan = Footnotes.prepare(overlappingHolds(2, rate), seconds, beat, { style })
+      assert.ok(plan.ready && !plan.padOnly && !plan.conflict, style)
+      assert.equal(plan.fastSteps, 0)
+      const visible = shoeShadows()
+      assert.deepEqual(visible(1 - .2 * rate), [false, false])
+      assert.deepEqual(visible(1 - .1 * rate), [true, false])
+      assert.deepEqual(visible(1), [false, false])
+      assert.deepEqual(visible(1 - .1 * rate), [true, false], "seeking back mid-step")
+    }
+  }
+})
+
+function shoeShadows() {
   // The two translucent shadow discs are drawn last. Inspect both scale
   // axes in world space so turning the shoes cannot invalidate the test.
   const geometry = Footnotes.geometry()
   for (const [, indices] of geometry.slice(-2)) assert.equal(indices.byteLength, 18 * 3 * 4)
-  function visible(time) {
+  return time => {
     const pose = new Float32Array(Footnotes.sample(time)[0])
     return [geometry.length - 2, geometry.length - 1].map(index => {
       const i = index * 20
@@ -122,6 +163,12 @@ test("shadows fade independently, disappear at contact and stay smaller than the
       return pose[i + 19] > 0
     })
   }
+}
+
+test("shadows fade independently, disappear at contact and stay smaller than the sole", () => {
+  const chart = song([[0, 3], [1, 2], [0], [3], [1, 3], [0, 2]])
+  assert.ok(Footnotes.prepare(chart, seconds, beat).ready)
+  const visible = shoeShadows()
   for (let n = 0; n <= 250; n++) {
     const shadows = visible(n / 100)
     if (n % 50 === 0) assert.deepEqual(shadows, [false, false])

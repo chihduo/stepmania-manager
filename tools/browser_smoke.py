@@ -82,6 +82,14 @@ def fixtures(game):
         "#TITLE:Fixture 0008;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n#OFFSET:-0.25;\n#BPMS:0=120;\n"
         "#NOTES:dance-solo::Hard:14:0,0,0,0,0:\n000000\n111011\n000100\n000001\n;\n")
     shutil.copyfile(fixture / "beats.wav", solo / "beats.wav")
+    # Left at beat 2 overlaps the Down hold by 125 ms. Right stays held.
+    overlap = game / "Songs" / "Pack 10" / "Fixture 0010"
+    (overlap / "Example.sm").write_text(
+        "#TITLE:Fixture 0010;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n#OFFSET:-0.25;\n#BPMS:0=120;\n"
+        "#NOTES:dance-single:Overlap:Hard:8:0,0,0,0,0:\n"
+        "0202\n0000\n0000\n0000\n0000\n0000\n0000\n0000\n"
+        "1000\n0300\n0000\n0000\n0000\n0000\n0000\n0003\n;\n")
+    shutil.copyfile(fixture / "beats.wav", overlap / "beats.wav")
     return folder
 
 
