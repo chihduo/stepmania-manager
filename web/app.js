@@ -563,7 +563,7 @@ function directYouTubeUrl(text) {
 function updateSearchControls() {
   const query = $("terms").value.trim();
   const direct = !!directYouTubeUrl(query);
-  $("searchAction").textContent = direct ? "Load video" : "Search";
+  $("searchAction").textContent = direct ? "Load" : "Search";
   $("matches").hidden = direct;
   const search = edit?.search;
   const more = search?.next != null;

@@ -235,7 +235,7 @@ async function testVideoSearch() {
     field.dispatchEvent(new ClipboardEvent("paste", {clipboardData:data, cancelable:true}));
   }`);
   assert.deepEqual(await evaluate("[$('terms').value, $('searchAction').textContent, $('matches').hidden, $('matchFooter').hidden]"),
-    [short, "Load video", true, true]);
+    [short, "Load", true, true]);
   assert.deepEqual(await evaluate("downloads"), [watch + "5"]);
   await send("Input.dispatchKeyEvent", {type:"keyDown", key:"Enter", code:"Enter", text:"\r", windowsVirtualKeyCode:13});
   await send("Input.dispatchKeyEvent", {type:"keyUp", key:"Enter", code:"Enter", windowsVirtualKeyCode:13});
@@ -243,6 +243,16 @@ async function testVideoSearch() {
   assert.equal(await evaluate("edit.label"), short);
 
   const enterQuery = text => evaluate(`$('terms').value=${JSON.stringify(text)}; $('terms').dispatchEvent(new Event('input'))`);
+  // The label changes on input, before a click, Enter, or any new request.
+  await enterQuery("");
+  assert.equal(await evaluate("$('searchAction').textContent"), "Search");
+  await send("Input.insertText", {text:"www.youtube.com/watch?v=12345678901"});
+  assert.equal(await evaluate("$('searchAction').textContent"), "Load");
+  await evaluate("$('terms').select()");
+  await send("Input.insertText", {text:"Artist Song MV"});
+  assert.equal(await evaluate("$('searchAction').textContent"), "Search");
+  assert.deepEqual(await evaluate("[pages.length, downloads.length]"), [4, 2]);
+
   await enterQuery("https://youtube.com.example.org/watch?v=12345678901");
   await clickButton("searchAction");
   assert.ok(await evaluate("!$('alert').hidden && $('alert').textContent.includes('YouTube')"));
