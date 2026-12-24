@@ -153,12 +153,16 @@ For synchronized playback, **Play cut** approximates beat zero using the song of
 
 ## Install or undo one song
 
-1. Close StepMania and any tools writing to the same folder. Review the finished clip, destination folder and active chart. The change applies to all difficulties in that song folder.
-2. Click **Install for this song** to install the reviewed clip immediately. The app saves a backup in `StepMania-Video-Backups/<song ID>/`, copies a new `vm-….mp4` into the song folder, verifies it, then updates the active chart's background reference. Keep the backup folder. Existing movies, inactive charts, audio, notes and `Save/` are left alone.
-3. Use **Reload Songs/Courses** in StepMania and check the result. If the old video persists, check Fast Load and the game's static or random background options.
-4. To revert, close StepMania, reopen that song, select **Undo last installation** and confirm. It restores the chart bytes and removes only the matching managed video. Each earlier installation can be undone in turn. If a chart or managed movie changed externally, the manager stops. Preserve the files and inspect the corresponding JSON manifest and original `.bak` before repairing manually.
+1. Close StepMania and any tools writing to the song folder. Click **Prepare MP4** and review the finished clip, folder and active chart.
+2. Click **Install for this song** to apply the video to every difficulty. If installation is disabled, the panel explains why. **Save MP4** still downloads the cut.
+3. Use **Reload Songs/Courses** in StepMania. If the old video persists, check Fast Load and the game's static or random background options.
+4. To revert, close StepMania, reopen the song, choose **Undo last installation** and confirm. You can undo earlier installations in turn.
 
-Installation is limited to a single unambiguous SM or SSC chart file with resolvable music and a simple background. Timed sequences, multiple layers, unsafe paths and ambiguous charts are protected. Other formats and unsupported cases can still be browsed and exported. This version manages immediate files in each pack/song folder. It does not follow symlinks, resolve all shared or nested assets, edit foreground layers, or perform unattended batch installs.
+For **SM and SSC**, Studio backs up the active chart, verifies a new `vm-….mp4` in the song folder and updates the background reference. The original movie stays in place. Undo restores the chart and removes the managed video.
+
+For **DWI**, StepMania plays the only movie in the song folder from beat zero. Studio leaves the `.dwi` file untouched. If one background movie is present, Studio verifies the new cut before moving the old movie into the backup folder. Undo restores that movie under its original name. Folders with multiple movies or a suspected video banner or preview are protected.
+
+Keep `StepMania-Video-Backups/<song ID>/`. If a file has changed since installation, preserve the files and the backup before troubleshooting. Installation requires an unambiguous active chart and local music. Studio protects timed sequences, multiple layers, unsafe paths and ambiguous charts. It leaves other charts, audio, notes and `Save/` alone. It works with files directly inside the song folder and does not follow symlinks.
 
 ## Local storage and tests
 

@@ -17,7 +17,8 @@ MUSIC = set(".ogg .oga .mp3 .wav .flac .opus .m4a".split())
 # Match at line starts so commented tags and '#' in filenames stay data.
 TAG = re.compile(rb"(?mi)^[ \t]*#([a-z0-9_]+)[ \t]*:((?:[^;\\]|\\.)*);", re.S)
 CONTROL = re.compile(rb"(?i)#(?:bgchanges\w*|animations|fgchanges)\s*:")
-CACHE_VERSION = "index-3"
+DWI_TAG = re.compile(rb"(?i)#([a-z0-9_]+)[ \t]*:([^;]*);")
+CACHE_VERSION = "index-4"
 
 
 def digest(value):
@@ -35,11 +36,15 @@ def decode(raw):
         return raw.decode("cp1252", "replace")
 
 
-def local_file(folder, name):
+def child_path(folder, name):
     """Only resolve immediate children, including on a case-sensitive WSL mount."""
-    if not name or "/" in name or "\\" in name or name in (".", "..") or ":" in name:
+    if not isinstance(name, str) or not name or name in (".", "..") or any(c in name for c in "/\\:"):
         raise ValueError("The file is outside this song folder.")
-    file = folder / name
+    return folder / name
+
+
+def local_file(folder, name):
+    file = child_path(folder, name)
     if file.is_symlink() or not file.is_file() or file.resolve().parent != folder:
         raise ValueError("A media file is missing or linked. Rescan the library.")
     return file
@@ -140,7 +145,13 @@ def describe(folder, names, stamp):
     movies = [n for n in names if suffix(n) in MOVIES]
     pictures = [n for n in names if suffix(n) in IMAGES]
     raw = read_chart(folder / charts[0])
-    entries = tags(raw)
+    dwi = fmt == ".dwi"
+    # DWI allows several tags on one line and treats // as a line comment.
+    if dwi:
+        data = re.sub(rb"//[^\r\n]*", b"", raw)
+        entries = list(DWI_TAG.finditer(data))
+    else:
+        entries = tags(raw)
     fields = {}
     for match in entries:
         key = match[1].decode().upper()
@@ -151,14 +162,37 @@ def describe(folder, names, stamp):
     def named(key):
         return lower.get(fields.get(key, "").casefold())
 
-    _, targets, block = background(raw, entries)
-    if fmt not in (".ssc", ".sm"):
-        block = f"{fmt} songs can be browsed and exported only."
+    offset = fields.get("OFFSET", "0")
+    if dwi:
+        # DWILoader reads #FILE and negates #GAP (milliseconds). Song::TidyUpData
+        # uses the sole movie at beat zero. DWI has no SM background tag to edit.
+        targets, block = [], ""
+        if "FILE" in fields:
+            fields["FILE"] = re.sub(r"^(?:\.[\\/])+", "", fields["FILE"])
+        gap = fields.get("GAP", "0")
+        offset = str(-int(gap) / 1000) if re.fullmatch(r"[+-]?[0-9]{1,10}", gap) else "0"
+        if len(movies) > 1:
+            block = "StepMania needs a single movie for DWI. This folder contains several movies."
+        elif CONTROL.search(data):
+            block = "This DWI file contains nonstandard background instructions."
+        elif movies and (any(word in movies[0].lower() for word in ("banner", "preview"))
+                         or movies[0] in (named("BANNER"), named("PREVIEWVID"), named("CDTITLE"))):
+            block = "The only DWI movie may be a banner or preview. Studio will leave it in place."
+    else:
+        _, targets, block = background(raw, entries)
+    music_tag = "FILE" if dwi else "MUSIC"
+    music_key = music_tag.encode()
+    if fmt not in (".ssc", ".sm", ".dwi"):
+        block = f"Studio cannot install a background for {fmt} songs."
     elif sum(suffix(n) == fmt for n in charts) != 1 or len(names) != len(lower):
         block = "Several files have the same priority."
-    elif len([m for m in entries if m[1].upper() == b"MUSIC" and m[2].strip()]) > 1:
+    elif sum(1 for m in entries if m[1].upper() == music_key and m[2].strip()) > 1:
         block = "Several music entries share this background."
-    music = named("MUSIC") or (sound[0] if len(sound) == 1 else None)
+    music = named(music_tag)
+    # StepMania falls back to local music when a pack renamed its audio.
+    shared = dwi and any(c in fields.get("FILE", "") for c in "/\\:")
+    if not music and len(sound) == 1 and not shared:
+        music = sound[0]
     if music not in sound:
         music = None
         block = block or "No unambiguous song audio."
@@ -170,14 +204,17 @@ def describe(folder, names, stamp):
     linked = [lower[t.casefold()] for t in targets if lower.get(t.casefold()) in movies]
     video = next(iter(linked), None)
     declared = named("BACKGROUND")
-    if not targets and declared in movies:
+    if not dwi and not targets and declared in movies:
         video = declared
     note = "Selected by the active chart."
     if not video and not targets and len(movies) == 1:
         video = movies[0]
-        note = "Only movie in the folder. StepMania may select it automatically."
+        note = ("StepMania plays the single DWI movie from beat zero." if dwi else
+                "Only movie in the folder. StepMania may select it automatically.")
     if video and (banner == video or "banner" in video.lower()):
-        note = "This movie may be a banner. Adding a separate background keeps the banner."
+        note = "This movie may be a banner."
+        if not dwi:
+            note += " Adding a separate background keeps the banner."
         kind = "Check banner"
     elif video:
         kind = ("Script" if video.lower() in ("mv-bg.mp4", "mv-bg.avi") else
@@ -199,7 +236,7 @@ def describe(folder, names, stamp):
                 music=music, video=video, movies=movies, targets=targets, kind=kind,
                 thumb=video or next((n for n in movies if n != banner), None) or still,
                 note=note, block=block, stamp=stamp, chart_hash=digest(raw),
-                offset=fields.get("OFFSET", "0"))
+                offset=offset)
 
 
 def subdirs(parent):

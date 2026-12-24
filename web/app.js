@@ -304,7 +304,8 @@ async function task(message, work, write = false) {
   } finally {
     if (session === edit) {
       session.busy = session.writing = false;
-      for (const id of ["close", "install", "undo", "upload", "loadMore"]) $(id).disabled = false;
+      for (const id of ["close", "undo", "upload", "loadMore"]) $(id).disabled = false;
+      $("install").disabled = !session.cut || !!installBlock(session);
       $("render").disabled = !valid();
     }
   }
@@ -703,6 +704,7 @@ function changed(endpoint) {
   }
   edit.cut = null;
   $("review").hidden = true;
+  $("install").disabled = true;
   const a = start(), b = end(), duration = edit.source.duration;
   $("in").value = a;
   $("out").value = b;
@@ -884,6 +886,22 @@ video.onerror = () => {
   if (edit && video.hasAttribute("src")) warn("The browser could not play this movie. Try another source or reload the song.");
 };
 
+function installBlock(session) {
+  if (readonly) return "Read-only session. Restart Studio without --read-only to install.";
+  if (session.song.block) return session.song.block;
+  if (!session.detail.audio) return "Song audio unavailable. Check the music file and reopen this song.";
+  return "";
+}
+
+function installSummary(song) {
+  if (song.chart.toLowerCase().endsWith(".dwi")) {
+    const backup = song.video ? "Studio will move " + song.video + " to the backup folder. " : "";
+    return backup + "StepMania will play this cut from beat zero for every difficulty. The DWI file stays unchanged.";
+  }
+  return "Installation backs up " + song.chart +
+    " and updates the background for every difficulty. The original movie stays in place.";
+}
+
 $("render").onclick = () => task("Encoding and verifying a silent MP4…", async session => {
   stopCut();
   const data = {song:session.song.id,stamp:session.song.stamp,key:session.source.key,start:start(),end:end(),
@@ -896,21 +914,25 @@ $("render").onclick = () => task("Encoding and verifying a silent MP4…", async
   session.previewCut = true;
   $("review").hidden = false;
   $("export").href = "export/" + result.clip;
-  const canWrite = !readonly && !session.song.block && !!session.detail.audio;
-  $("install").hidden = !canWrite;
+  const block = installBlock(session);
+  $("review").classList.toggle("blocked", !!block);
+  const message = block ? "Export only. " + block : installSummary(session.song);
   $("change").textContent = "Verified MP4 · " + time(result.duration) + " · " + (result.size / 1048576).toFixed(1) +
-    " MiB · " + (canWrite ? "Installation backs up " + session.song.chart +
-      " and updates the background for every difficulty. The original movie stays in place." :
-    (session.song.block || (readonly ? "Read-only session." : "Song audio unavailable.")) + " Export only.");
+    " MiB · " + message;
   video.src = "media/" + result.clip;
   video.muted = true;
   $("review").scrollIntoView({block:"nearest"});
-  return "The player now shows the finished cut. " + (canWrite ? "Close StepMania before installing." : "Use Save MP4 to download it.");
+  if (block) return "Installation unavailable. Use Save MP4 to download the finished cut.";
+  return "The player now shows the finished cut. Close StepMania before installing.";
 });
 function writeSong(action) {
   const s = edit.song;
   if (action === "undo") {
-    const description = "Restore the previous chart and remove its unchanged, managed replacement video?";
+    const backup = edit.detail.backup;
+    const description = backup?.kind !== "dwi" ?
+      "Restore the previous chart and remove its unchanged, managed replacement video?" :
+      (backup.previous_movie ? "Remove the installed video and restore " + backup.previous_movie.name + "?" :
+        "Remove the installed video and leave the DWI file unchanged?");
     if (!confirm(description + "\n" + s.path + "\n\nClose StepMania before continuing.")) return;
   }
   task("Verifying and updating this song…", async session => {

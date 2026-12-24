@@ -77,6 +77,49 @@ async function checkSyncOption(checked, disabled = false) {
     [1, checked, disabled]);
 }
 
+async function checkInstallButton(enabled) {
+  // HTMLElement.click() alone would also work on a completely hidden button.
+  const state = await evaluate(`(() => {
+    const install = $("install"), r = install.getBoundingClientRect();
+    return [document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === install,
+      !install.disabled, !!$("export").getClientRects().length && !!$("export").href];
+  })()`);
+  assert.deepEqual(state, [true, enabled, true], "The installation button and Save MP4 should be visible");
+}
+
+async function testDwiInstall() {
+  const before = dialogs.length;
+  for (const index of [4, 2]) {
+    assert.equal(await evaluate("searchLibrary('title','Fixture 000" + index + "')"), 1);
+    await clickSelector(".card");
+    await waitFor("edit && !edit.busy && edit.detail.audio");
+    assert.equal(await evaluate("Number(edit.song.offset)"), -.25);
+    await clickSelector("#current .source");
+    await waitFor("!edit.busy && edit.source && video.readyState>=2");
+    await clickButton("render");
+    await waitFor("!edit.busy && edit.cut && video.readyState>=2");
+    await checkInstallButton(index === 2);
+    if (index === 4) {
+      assert.ok(await evaluate("$('change').innerText.includes('several movies')"));
+      await clickButton("install");
+      assert.ok(await evaluate("dialog.open && !edit.busy && edit.cut && $('install').disabled"));
+      await clickButton("close");
+      await waitFor("!edit");
+      continue;
+    }
+    assert.ok(await evaluate("$('change').innerText.includes('Pack.mp4') && $('change').innerText.includes('DWI file stays unchanged')"));
+    await clickButton("install");
+    await waitFor("!edit && rows[0].kind==='Managed' && rows[0].movies.length===1");
+    assert.equal(dialogs.length, before);
+    await clickSelector(".card");
+    await waitFor("edit && !edit.busy && !$('undo').hidden");
+    await clickButton("undo");
+    await waitFor("!edit && rows[0].video==='Pack.mp4' && rows[0].movies.length===1");
+    assert.deepEqual(dialogs.slice(before), ["confirm"]);
+  }
+  await clickButton("clear");
+}
+
 async function testVideoSync() {
   await checkSyncOption(true);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.songbar button')].map(b =>
@@ -809,6 +852,7 @@ async function test() {
   await testWarmStart();
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
+  await testDwiInstall();
   await testSyncCheck();
   await evaluate("viewport.scrollTop = viewport.scrollHeight");
   await waitFor("drawn.has(4854)");
@@ -890,6 +934,7 @@ async function test() {
   await clickButton("music");
   await evaluate("$('render').click()");
   await waitFor("edit.cut && !edit.busy && video.readyState>=2");
+  await checkInstallButton(true);
   await independentPlayback();
   const {root} = await send("DOM.getDocument");
   const {nodeId} = await send("DOM.querySelector", {nodeId:root.nodeId, selector:"#upload"});
@@ -917,7 +962,8 @@ async function test() {
   await waitFor("!edit.playing && video.paused && !audio.paused && audio.currentTime>4.6");
   assert.ok(await evaluate("edit.cut && !$('review').hidden"));
   const beforeInstall = dialogs.length;
-  await evaluate("$('each').click(); $('install').click()");
+  await evaluate("$('each').click()");
+  await clickButton("install");
   await waitFor("!edit && rows[0].kind==='Managed'");
   assert.equal(dialogs.length, beforeInstall, "Install should proceed without a dialog");
   await evaluate("document.querySelector('.card').click()");

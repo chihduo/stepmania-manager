@@ -141,6 +141,120 @@ class Library(unittest.TestCase):
         self.assertEqual(snapshot(self.folder), old)
         self.assertEqual(install.latest(self.library, song), (None, None))
 
+    def dwi_song(self):
+        self.chart.unlink()
+        (self.folder / "Inactive.sm").unlink()
+        self.chart = self.folder / "Dance.DWI"
+        self.chart.write_bytes(b"// #FILE:ignore.wav;\r\n#TITLE:Demo;#FILE:TRACK.WAV;\r\n"
+                               b"#BPM:120;#GAP:250;\r\n#SINGLE:BASIC:1:24682468;\r\n")
+        (self.folder / "sample.ogg").write_bytes(b"preview")
+        clip = self.cache / "cut.mp4"
+        clip.write_bytes(b"movie")
+        return clip
+
+    def test_dwi_installs_one_movie_without_rewriting_the_chart(self):
+        clip = self.dwi_song()
+        original, modified = snapshot(self.folder), self.chart.stat().st_mtime_ns
+        song = self.scan()
+        self.assertEqual((song["block"], song["music"], float(song["offset"])), ("", "track.wav", -.25))
+        first = install.install(self.library, song, clip, {})
+        self.assertEqual((first["kind"], first["movies"]), ("Managed", [first["video"]]))
+        self.assertEqual((self.folder / first["video"]).read_bytes(), b"movie")
+        old = snapshot(self.folder)
+        clip.write_bytes(b"another movie")
+        second = install.install(self.library, self.scan(), clip, {})
+        self.assertEqual(second["movies"], [second["video"]])
+        self.assertNotEqual(second["video"], first["video"])
+        self.assertEqual(install.latest(self.library, second)[0].with_suffix(".movie").read_bytes(), b"movie")
+        restored = install.undo(self.library, self.scan())
+        self.assertEqual(snapshot(self.folder), old)
+        install.undo(self.library, restored)
+        self.assertEqual(snapshot(self.folder), original)
+        self.assertEqual(self.chart.stat().st_mtime_ns, modified)
+
+    def test_dwi_replaces_and_restores_an_existing_pack_movie(self):
+        clip = self.dwi_song()
+        previous = self.folder / "Pack Movie.AVI"
+        previous.write_bytes(b"original")
+        original = snapshot(self.folder)
+        song = install.install(self.library, self.scan(), clip, {})
+        journal, record = install.latest(self.library, song)
+        archive = journal.with_suffix(".movie")
+        self.assertFalse(previous.exists())
+        self.assertEqual(archive.read_bytes(), b"original")
+        self.assertEqual(song["movies"], [song["video"]])
+        previous.write_bytes(b"user file")
+        with self.assertRaisesRegex(ValueError, "occupies"):
+            install.undo(self.library, song)
+        self.assertEqual(previous.read_bytes(), b"user file")
+        previous.unlink()
+        archive.write_bytes(b"modified backup")
+        with self.assertRaisesRegex(ValueError, "backup is missing or changed"):
+            install.undo(self.library, song)
+        self.assertTrue((self.folder / song["video"]).exists())
+        archive.write_bytes(b"original")
+        # Resuming Undo after the original moved back must not remove that movie.
+        install.save_record(journal, record, "restoring")
+        archive.rename(previous)
+        install.undo(self.library, self.scan())
+        self.assertEqual(snapshot(self.folder), original)
+
+    def test_dwi_move_failure_leaves_original_files_and_no_pending_install(self):
+        clip = self.dwi_song()
+        (self.folder / "pack.mp4").write_bytes(b"original")
+        original = snapshot(self.folder)
+        song = self.scan()
+        with mock.patch.object(Path, "rename", side_effect=OSError("locked")), self.assertRaises(OSError):
+            install.install(self.library, song, clip, {})
+        self.assertEqual(snapshot(self.folder), original)
+        self.assertEqual(install.latest(self.library, song), (None, None))
+
+    def test_dwi_protects_multiple_movies_banners_previews_and_ambiguous_audio(self):
+        clip = self.dwi_song()
+        for names in (("one.mp4", "two.avi"), ("Banner.avi",), ("preview.mp4",), ("Other.dwi",)):
+            with self.subTest(names=names):
+                for name in names:
+                    (self.folder / name).touch()
+                song = self.scan()
+                self.assertTrue(song["block"])
+                before = snapshot(self.folder)
+                with self.assertRaises(ValueError):
+                    install.install(self.library, song, clip, {})
+                self.assertEqual(snapshot(self.folder), before)
+                for name in names:
+                    (self.folder / name).unlink()
+        (self.folder / "sample.ogg").unlink()
+        self.chart.write_bytes(self.chart.read_bytes().replace(b"TRACK.WAV", b".\\track.wav"))
+        self.assertEqual(self.scan()["music"], "track.wav")
+        self.chart.write_bytes(self.chart.read_bytes().replace(b".\\track.wav", b"../shared.wav"))
+        self.assertIn("audio", self.scan()["block"])
+
+    def test_dwi_renamed_audio_and_movie_shared_by_another_chart(self):
+        clip = self.dwi_song()
+        (self.folder / "sample.ogg").unlink()
+        (self.folder / "track.wav").rename(self.folder / "renamed.wav")
+        (self.folder / "Été.avi").write_bytes(b"original")
+        (self.folder / "extra.bms").write_text("#BMP01 ÉTÉ.AVI")
+        song = self.scan()
+        self.assertEqual(song["music"], "renamed.wav")
+        original = snapshot(self.folder)
+        with self.assertRaisesRegex(ValueError, "Another chart"):
+            install.install(self.library, song, clip, {})
+        self.assertEqual(snapshot(self.folder), original)
+
+    def test_dwi_undo_rejects_a_redirected_movie_destination(self):
+        clip = self.dwi_song()
+        (self.folder / "previous.avi").write_bytes(b"original")
+        song = install.install(self.library, self.scan(), clip, {})
+        journal, record = install.latest(self.library, song)
+        record["previous_movie"]["name"] = "../outside.mp4"
+        install.save_record(journal, record, "installed")
+        with self.assertRaises(ValueError):
+            install.undo(self.library, song)
+        self.assertFalse((self.folder.parent / "outside.mp4").exists())
+        self.assertTrue((self.folder / song["video"]).exists())
+        self.assertEqual(journal.with_suffix(".movie").read_bytes(), b"original")
+
     def test_interrupted_copy(self):
         song = self.scan()
         clip = self.cache / "clip.mp4"

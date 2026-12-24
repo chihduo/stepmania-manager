@@ -9,7 +9,7 @@ import tempfile
 import time
 import uuid
 
-from catalog import CHARTS, digest, listing, local_file, patch, read_chart, suffix
+from catalog import CHARTS, MOVIES, child_path, decode, digest, listing, local_file, patch, read_chart, suffix
 
 
 def hash_file(file):
@@ -58,6 +58,41 @@ def save_record(file, record, state):
     atomic(file, json.dumps(record, ensure_ascii=False, indent=2).encode())
 
 
+def check_other_charts(folder, chart, movie):
+    # A chart added since the last snapshot may depend on this movie.
+    names, _ = listing(folder)
+    for other in names:
+        if other == chart.name or suffix(other) not in CHARTS:
+            continue
+        if movie.casefold() in decode(read_chart(local_file(folder, other))).casefold():
+            raise ValueError("Another chart now uses this movie. Both versions were kept.")
+
+
+def dwi_restore_pair(folder, journal, record):
+    """Return the verified backup and its unused destination, including after a crash."""
+    previous = record["previous_movie"]
+    archive = journal.with_suffix(".movie")
+    if archive.is_symlink():
+        raise ValueError("The DWI movie backup is linked.")
+    if previous is None:
+        if archive.exists():
+            raise ValueError("Unexpected DWI movie backup.")
+        return None
+    name = previous["name"]
+    target = child_path(folder, name)
+    if suffix(name) not in MOVIES or name.casefold() == record["movie"].casefold() or target.is_symlink():
+        raise ValueError("Invalid DWI movie destination.")
+    if not archive.exists() and record["state"] in ("pending", "restoring"):
+        # Interrupted before the old movie moved out, or after it moved back.
+        if target.is_file() and hash_file(target) == previous["checksum"]:
+            return None
+    if not archive.is_file() or hash_file(archive) != previous["checksum"]:
+        raise ValueError("The original DWI movie backup is missing or changed.")
+    if target.exists():
+        raise ValueError("A file now occupies the original DWI movie path. Both versions were kept.")
+    return archive, target
+
+
 def install(catalog, song, clip, details):
     folder = catalog.fresh(song)
     _, previous = latest(catalog, song)
@@ -69,7 +104,8 @@ def install(catalog, song, clip, details):
         raise ValueError("The chart changed. Rescan the library.")
     token = uuid.uuid4().hex[:16]
     name = "vm-" + token + ".mp4"
-    revised = patch(original, name)
+    dwi = suffix(chart.name) == ".dwi"
+    revised = original if dwi else patch(original, name)
     storage = backup_dir(catalog, song)
     storage.mkdir(parents=True, exist_ok=True)
     journal = storage / f"{time.time_ns()}-{token}.json"
@@ -78,6 +114,12 @@ def install(catalog, song, clip, details):
         raise ValueError("Insufficient free space to install this clip.")
     record = dict(path=song["path"], chart=chart.name, old=digest(original),
                   new=digest(revised), movie=name, checksum=hash_file(clip), details=details)
+    if dwi:
+        record.update(kind="dwi", previous_movie=None)
+        if song["movies"]:
+            prior = local_file(folder, song["movies"][0])
+            check_other_charts(folder, chart, prior.name)
+            record["previous_movie"] = dict(name=prior.name, checksum=hash_file(prior))
     atomic(journal.with_suffix(".bak"), original)
     save_record(journal, record, "pending")
     made = False
@@ -90,7 +132,20 @@ def install(catalog, song, clip, details):
             os.fsync(target.fileno())
         if hash_file(destination) != record["checksum"] or read_chart(chart) != original:
             raise ValueError("Movie copy failed verification or chart changed during install.")
-        atomic(chart, revised)
+        if dwi:
+            # StepMania selects a DWI movie only when exactly one is present.
+            # Keep the old one until the replacement has passed verification.
+            movies = {p.name for p in folder.iterdir() if suffix(p.name) in MOVIES}
+            if movies != {name, *song["movies"]} or len(movies) > 2:
+                raise ValueError("The DWI movie list changed or contains a link. Rescan the library.")
+            if record["previous_movie"]:
+                archive = journal.with_suffix(".movie")
+                if (archive.exists() or archive.is_symlink() or prior.is_symlink()
+                        or hash_file(prior) != record["previous_movie"]["checksum"]):
+                    raise ValueError("The original DWI movie or its backup path changed.")
+                prior.rename(archive)
+        else:
+            atomic(chart, revised)
     except Exception:
         if made:
             destination.unlink(missing_ok=True)
@@ -111,7 +166,10 @@ def undo(catalog, song):
     if name != record["movie"]:
         raise ValueError("Invalid movie manifest.")
     original = read_chart(local_file(journal.parent, journal.with_suffix(".bak").name))
-    expected = patch(original, name)
+    dwi = suffix(song["chart"]) == ".dwi"
+    if dwi != (record.get("kind") == "dwi"):
+        raise ValueError("The movie backup does not match the chart format.")
+    expected = original if dwi else patch(original, name)
     if digest(original) != record["old"] or digest(expected) != record["new"]:
         raise ValueError("The original backup changed.")
     chart = local_file(folder, song["chart"])
@@ -121,14 +179,12 @@ def undo(catalog, song):
     movie = folder / name
     if movie.is_symlink() or (movie.exists() and hash_file(movie) != record["checksum"]):
         raise ValueError("The installed movie changed. Both versions were kept.")
-    # A chart added since the last snapshot may now depend on this movie.
-    names, _ = listing(folder)
-    for other in names:
-        if other == chart.name or suffix(other) not in CHARTS:
-            continue
-        if name.encode() in read_chart(local_file(folder, other)).lower():
-            raise ValueError("Another chart now uses this movie. Both versions were kept.")
+    check_other_charts(folder, chart, name)
+    restore = dwi_restore_pair(folder, journal, record) if dwi else None
     save_record(journal, record, "restoring")
+    if restore:
+        archive, target = restore
+        archive.rename(target)
     if now != original:
         atomic(chart, original)
     movie.unlink(missing_ok=True)

@@ -160,6 +160,7 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 .primary{background:var(--green);border-color:var(--green);color:white}
 .primary:hover{background:#084f47}
 #review{background:#e7f6ef;border-radius:8px;padding:12px;margin-top:12px;color:#164f46}
+#review.blocked{background:#fff0d9;color:var(--warn)}
 #review a{font-weight:650;color:#0b645a}
 #change{font-size:13px;margin-bottom:10px}
 #warnings,#alert{padding:10px 20px;color:var(--warn);background:#fff0d9;font-size:13px;white-space:pre-line}

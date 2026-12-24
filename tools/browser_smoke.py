@@ -58,6 +58,16 @@ def fixtures(game):
     (fixture / "Example.sm").write_text(
         "#TITLE:Fixture 0000;\n#ARTIST:Sample;\n#MUSIC:beats.wav;\n#OFFSET:-0.58;\n#BPMS:0=120;\n"
         "#NOTES:dance-single:Sync:Medium:5:0,0,0,0,0:\n" + ",\n".join(["1001\n0100\n0010\n0001\n"] * 12) + ";")
+    for i in (2, 4):
+        dwi = game / "Songs" / f"Pack {i:02d}" / f"Fixture {i:04d}"
+        (dwi / "Example.sm").unlink()
+        (dwi / "Original.dwi").write_text(
+            f"#TITLE:Fixture {i:04d};\n#ARTIST:Sample;\n#FILE:beats.wav;\n"
+            "#GAP:250;\n#BPM:120;\n#SINGLE:BASIC:1:24682468;\n")
+        shutil.copyfile(fixture / "beats.wav", dwi / "beats.wav")
+        shutil.copyfile(folder / "demo.mp4", dwi / "Pack.mp4")
+        if i == 4:
+            shutil.copyfile(folder / "preview.avi", dwi / "Extra.avi")
     return folder
 
 
