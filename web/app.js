@@ -899,21 +899,20 @@ $("render").onclick = () => task("Encoding and verifying a silent MP4…", async
   const canWrite = !readonly && !session.song.block && !!session.detail.audio;
   $("install").hidden = !canWrite;
   $("change").textContent = "Verified MP4 · " + time(result.duration) + " · " + (result.size / 1048576).toFixed(1) +
-    " MiB · " + (canWrite ? "Install will update " + session.song.chart + " for every difficulty and preserve the original movie." :
+    " MiB · " + (canWrite ? "Installation backs up " + session.song.chart +
+      " and updates the background for every difficulty. The original movie stays in place." :
     (session.song.block || (readonly ? "Read-only session." : "Song audio unavailable.")) + " Export only.");
   video.src = "media/" + result.clip;
   video.muted = true;
   $("review").scrollIntoView({block:"nearest"});
-  return "The player now shows the finished cut. " + (canWrite ? "Save a copy or review installation." : "Use Save MP4 to download it.");
+  return "The player now shows the finished cut. " + (canWrite ? "Close StepMania before installing." : "Use Save MP4 to download it.");
 });
 function writeSong(action) {
   const s = edit.song;
-  const description = action === "undo" ?
-    "Restore the previous chart and remove its unchanged, managed replacement video?" :
-    "Install this silent cut for every difficulty? The original movie stays in place. A backup of " + s.chart +
-    " will be saved under StepMania-Video-Backups/.\n\n" +
-    (end()-start() < edit.detail.duration - 0.1 ? "This clip ends before the song does.\n\n" : "");
-  if (!confirm(description + "\n" + s.path + "\n\nClose StepMania before continuing.")) return;
+  if (action === "undo") {
+    const description = "Restore the previous chart and remove its unchanged, managed replacement video?";
+    if (!confirm(description + "\n" + s.path + "\n\nClose StepMania before continuing.")) return;
+  }
   task("Verifying and updating this song…", async session => {
     closeYouTubePreview();
     stopCut();

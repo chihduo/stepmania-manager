@@ -11,7 +11,7 @@ const chrome = spawn(browser, [
 ], {stdio:["ignore", "ignore", "inherit", "pipe", "pipe"]});
 
 let id = 0, sessionId, buffer = "";
-const pending = new Map(), embeds = [];
+const pending = new Map(), embeds = [], dialogs = [];
 function send(method, params = {}) {
   return new Promise((resolve, reject) => {
     pending.set(++id, {resolve, reject});
@@ -38,6 +38,7 @@ chrome.stdio[4].on("data", chunk => {
         responseHeaders:[{name:"Content-Type", value:"text/html"}],
         body:Buffer.from("<p>Embedding unavailable</p>").toString("base64")});
     } else if (msg.method === "Page.javascriptDialogOpening") {
+      dialogs.push(msg.params.type);
       send("Page.handleJavaScriptDialog", {accept:true});
     }
   }
@@ -915,13 +916,16 @@ async function test() {
   await seekSong(4.5);
   await waitFor("!edit.playing && video.paused && !audio.paused && audio.currentTime>4.6");
   assert.ok(await evaluate("edit.cut && !$('review').hidden"));
+  const beforeInstall = dialogs.length;
   await evaluate("$('each').click(); $('install').click()");
   await waitFor("!edit && rows[0].kind==='Managed'");
+  assert.equal(dialogs.length, beforeInstall, "Install should proceed without a dialog");
   await evaluate("document.querySelector('.card').click()");
   await waitFor("edit && !edit.busy && !$('undo').hidden");
   await checkMovieDates(4);
   await evaluate("$('undo').click()");
   await waitFor("!edit && rows[0].kind==='Pack video'");
+  assert.deepEqual(dialogs.slice(beforeInstall), ["confirm"], "Undo should still ask for confirmation");
   await testPreviewFallback();
 }
 

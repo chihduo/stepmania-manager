@@ -48,7 +48,7 @@ Open a terminal at the root of this repository. Pass the folder containing your 
 python3 manager.py --game "/path/to/StepMania" --read-only
 ```
 
-Omit `--read-only` to enable confirmed chart saves, video installations and undo. Add `--no-browser` to print the link without opening a browser. For a Windows game folder, use its WSL path, such as `/mnt/d/Games/StepMania`.
+Omit `--read-only` to enable chart saves, video installations and undo. Add `--no-browser` to print the link without opening a browser. For a Windows game folder, use its WSL path, such as `/mnt/d/Games/StepMania`.
 
 ## Review a song
 
@@ -154,9 +154,9 @@ For synchronized playback, **Play cut** approximates beat zero using the song of
 ## Install or undo one song
 
 1. Close StepMania and any tools writing to the same folder. Review the finished clip, destination folder and active chart. The change applies to all difficulties in that song folder.
-2. Choose **Install for this song** and confirm. The app saves a backup in `StepMania-Video-Backups/<song ID>/`, copies a new `vm-….mp4` into the song folder, verifies it, then updates the active chart's background reference. Keep the backup folder. Existing movies, inactive charts, audio, notes and `Save/` are left alone.
+2. Click **Install for this song** to install the reviewed clip immediately. The app saves a backup in `StepMania-Video-Backups/<song ID>/`, copies a new `vm-….mp4` into the song folder, verifies it, then updates the active chart's background reference. Keep the backup folder. Existing movies, inactive charts, audio, notes and `Save/` are left alone.
 3. Use **Reload Songs/Courses** in StepMania and check the result. If the old video persists, check Fast Load and the game's static or random background options.
-4. To revert, close StepMania, reopen that song and select **Undo last installation**. It restores the chart bytes and removes only the matching managed video. Each earlier installation can be undone in turn. If a chart or managed movie changed externally, the manager stops. Preserve the files and inspect the corresponding JSON manifest and original `.bak` before repairing manually.
+4. To revert, close StepMania, reopen that song, select **Undo last installation** and confirm. It restores the chart bytes and removes only the matching managed video. Each earlier installation can be undone in turn. If a chart or managed movie changed externally, the manager stops. Preserve the files and inspect the corresponding JSON manifest and original `.bak` before repairing manually.
 
 Installation is limited to a single unambiguous SM or SSC chart file with resolvable music and a simple background. Timed sequences, multiple layers, unsafe paths and ambiguous charts are protected. Other formats and unsupported cases can still be browsed and exported. This version manages immediate files in each pack/song folder. It does not follow symlinks, resolve all shared or nested assets, edit foreground layers, or perform unattended batch installs.
 
