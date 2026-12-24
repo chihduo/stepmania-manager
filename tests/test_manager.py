@@ -176,10 +176,14 @@ class Library(unittest.TestCase):
 
     def test_youtube_links_and_results(self):
         key = "a_bC-123456"
-        for url in ["https://youtu.be/" + key, "https://www.youtube.com/watch?v=" + key + "&t=20s"]:
-            self.assertEqual(media.video_id(url), key)
-        for url in ["file:///tmp/test", "https://youtube.com.example.org/watch?v=" + key, "http://localhost/"]:
-            with self.assertRaises(ValueError):
+        for url in (f"https://youtu.be/{key}?si=share", f"https://www.youtube.com/watch?v={key}&t=20s",
+                    f"https://music.youtube.com/watch?list=playlist&v={key}", f"https://m.youtube.com/shorts/{key}",
+                    f"https://youtube.com/live/{key}?t=30", f"https://www.youtube.com/embed/{key}"):
+            with self.subTest(url=url):
+                self.assertEqual(media.video_id(url), key)
+        for url in ("file:///tmp/test", "https://youtube.com.example.org/watch?v=" + key, "http://localhost/",
+                    "https://www.youtube.com/playlist?list=playlist", "https://youtu.be/tooShort"):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "single YouTube video"):
                 media.video_id(url)
         lines = [dict(id=key, title="Demo cover"), dict(id="01234567890", title="Test Demo", duration=200)]
         with mock.patch("media.run", return_value="\n".join(map(json.dumps, lines))):

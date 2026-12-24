@@ -72,7 +72,10 @@
       <div id="summary"></div>
       <button id="undo" hidden>Undo last installation</button>
       <h3>Find a replacement</h3>
-      <form id="searchForm"><input id="terms" aria-label="YouTube search or video URL" placeholder="Search YouTube or paste a link" maxlength="300" required><button>Search</button></form>
+      <form id="searchForm">
+        <input id="terms" aria-label="YouTube search or video URL" placeholder="Search YouTube or paste a link" maxlength="2048" required>
+        <button id="searchAction" type="submit">Search</button>
+      </form>
       <label class="file">＋ Choose a local video<input id="upload" type="file" accept="video/*,.avi,.mkv,.flv,.wmv"></label>
       <template id="youtubeLink">
         <a target="_blank" rel="noopener noreferrer" title="Open the original video on YouTube in a new tab">

@@ -73,7 +73,7 @@ def video_id(url):
             key = parse_qs(parsed.query).get("v", [""])[0]
         if VIDEO_ID.fullmatch(key):
             return key
-    raise ValueError("Paste a YouTube video link beginning with https://.")
+    raise ValueError("Paste a link to a single YouTube video. Channel and playlist links need a video ID.")
 
 
 def ytdlp():

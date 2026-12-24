@@ -352,7 +352,7 @@ function startVideoEditor(session) {
   const {song} = session;
   $("terms").value = [song.artist, song.title, song.subtitle, "MV"].filter(Boolean).join(" ");
   $("matches").replaceChildren();
-  $("matchFooter").hidden = true;
+  updateSearchControls();
   $("undo").hidden = $("review").hidden = true;
   $("trim").disabled = $("play").disabled = true;
   $("sourceLabel").textContent = $("length").textContent = "";
@@ -553,11 +553,22 @@ async function checkQualities(session, search) {
   }
 }
 
-function updateSearchFooter() {
+// Recognize links locally. The server validates the video ID before downloading.
+function directYouTubeUrl(text) {
+  const address = text.trim().replace(/^(?:https?:)?\/\//i, "");
+  return /^(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\/\S+$/i.test(address)
+    ? "https://" + address : "";
+}
+
+function updateSearchControls() {
+  const query = $("terms").value.trim();
+  const direct = !!directYouTubeUrl(query);
+  $("searchAction").textContent = direct ? "Load video" : "Search";
+  $("matches").hidden = direct;
   const search = edit?.search;
   const more = search?.next != null;
   const count = search?.ids.size || 0;
-  $("matchFooter").hidden = !search || (!count && !more) || $("terms").value.trim() !== search.query;
+  $("matchFooter").hidden = direct || !search || (!count && !more) || query !== search.query;
   $("matchCount").textContent = pretty(count) + (count === 1 ? " video" : " videos") +
     (more ? " shown" : " · End of results");
   $("loadMore").hidden = !more;
@@ -566,12 +577,17 @@ function updateSearchFooter() {
 function searchVideos(more) {
   const query = $("terms").value.trim();
   if (more && (edit?.search?.next == null || edit.search.query !== query)) return;
-  if (/^https?:\/\//i.test(query)) return loadSource("youtube", {url:query}, query);
+  const link = directYouTubeUrl(query);
+  if (link) {
+    updateSearchControls();
+    return loadSource("youtube", {url:link}, link);
+  }
+  if (/^(?:[\w+.-]+:)?\/\//.test(query)) return warn("Paste a YouTube video link or enter search terms.");
   task(more ? "Loading more YouTube videos…" : "Searching YouTube…", async session => {
     if (!more) {
       session.search = {query, next:null, ids:new Set(), queue:[], workers:0};
       $("matches").replaceChildren();
-      updateSearchFooter();
+      updateSearchControls();
     }
     const search = session.search;
     const {results, next} = await request("search", {query, song:session.song.id, offset:search.next ?? 0});
@@ -595,7 +611,7 @@ function searchVideos(more) {
       search.queue.push({url, button});
     }
     search.next = next;
-    updateSearchFooter();
+    updateSearchControls();
     const slots = Math.min(3 - search.workers, search.queue.length);
     for (let i = 0; i < slots; i++) checkQualities(session, search);
     const firstNew = $("matches").children[previous];
@@ -606,7 +622,15 @@ function searchVideos(more) {
       "Select a result to download and preview it. Check the artist and song version.";
   });
 }
-$("terms").oninput = updateSearchFooter;
+$("terms").oninput = updateSearchControls;
+$("terms").onpaste = event => {
+  const link = directYouTubeUrl(event.clipboardData?.getData("text/plain") || "");
+  if (!link) return;
+  // A pasted link should work even if the suggested artist and title are still in the field.
+  event.preventDefault();
+  $("terms").value = link;
+  updateSearchControls();
+};
 $("loadMore").onclick = () => searchVideos(true);
 $("searchForm").onsubmit = e => {
   e.preventDefault();

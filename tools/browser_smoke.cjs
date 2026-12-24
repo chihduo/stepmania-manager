@@ -224,6 +224,37 @@ async function testVideoSearch() {
   await evaluate("checks[6]({height:720}); $('matches').querySelector('button').click()");
   await waitFor("!edit.busy && edit.label.startsWith('Candidate 5') && video.readyState>=2");
   assert.deepEqual(await evaluate("downloads"), [watch + "5"]);
+
+  // Pasting a shared video replaces the suggested text. Only submission loads it.
+  const short = "https://youtu.be/abcDE_123-4?si=share";
+  await evaluate(`{
+    const field = $("terms"), data = new DataTransfer();
+    field.value = "Artist Song MV";
+    field.focus();
+    data.setData("text/plain", "  youtu.be/abcDE_123-4?si=share  ");
+    field.dispatchEvent(new ClipboardEvent("paste", {clipboardData:data, cancelable:true}));
+  }`);
+  assert.deepEqual(await evaluate("[$('terms').value, $('searchAction').textContent, $('matches').hidden, $('matchFooter').hidden]"),
+    [short, "Load video", true, true]);
+  assert.deepEqual(await evaluate("downloads"), [watch + "5"]);
+  await send("Input.dispatchKeyEvent", {type:"keyDown", key:"Enter", code:"Enter", text:"\r", windowsVirtualKeyCode:13});
+  await send("Input.dispatchKeyEvent", {type:"keyUp", key:"Enter", code:"Enter", windowsVirtualKeyCode:13});
+  await waitFor("!edit.busy && edit.downloaded && downloads.length===2 && video.readyState>=2");
+  assert.equal(await evaluate("edit.label"), short);
+
+  const enterQuery = text => evaluate(`$('terms').value=${JSON.stringify(text)}; $('terms').dispatchEvent(new Event('input'))`);
+  await enterQuery("https://youtube.com.example.org/watch?v=12345678901");
+  await clickButton("searchAction");
+  assert.ok(await evaluate("!$('alert').hidden && $('alert').textContent.includes('YouTube')"));
+  assert.equal(await evaluate("edit.label"), short);
+  await enterQuery("Refined");
+  assert.deepEqual(await evaluate("[$('searchAction').textContent, $('matches').hidden, $('matchFooter').hidden]"),
+    ["Search", false, false]);
+  await enterQuery("http://music.youtube.com/watch?list=playlist&v=12345678907");
+  await clickButton("searchAction");
+  await waitFor("!edit.busy && downloads.length===3 && video.readyState>=2");
+  assert.deepEqual(await evaluate("downloads"), [watch + "5", short, "https://music.youtube.com/watch?list=playlist&v=12345678907"]);
+  assert.deepEqual(await evaluate("[pages.length, checks.length]"), [4, 7]);
   await evaluate("restoreFetch()");
 }
 
