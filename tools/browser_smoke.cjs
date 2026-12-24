@@ -568,6 +568,7 @@ async function checkMovieDates(count) {
 
 async function testWarmStart() {
   await waitFor("typeof rows!=='undefined' && scanning && rows.length===4856 && !$('scanStatus').hidden");
+  assert.ok(await evaluate("managerVersion && $('appVersion').textContent==='v'+managerVersion"));
   assert.ok(await evaluate("songs.some(s=>s.title==='Retired song') && $('rescan').disabled"));
   await evaluate("$('scope').value='title';$('query').value='test song';$('query').dispatchEvent(new Event('input'))");
   assert.equal(await evaluate("rows.length"), 1);
@@ -624,6 +625,8 @@ async function testUpdates() {
             " && window.testBuild===managerVersion && !scanning && rows.length===1 && !$('checkUpdate').disabled" +
             (rollback ? " && $('updateText').textContent.includes('Restored')" : ""))) {
           assert.equal(await evaluate("location.href"), url);
+          assert.equal(await evaluate("document.title"), "StepMania Studio");
+          assert.equal(await evaluate("document.querySelector('.brand').textContent"), "StepMania Studio v" + version);
           return;
         }
       } catch (error) {
@@ -637,12 +640,13 @@ async function testUpdates() {
     await clickButton("checkUpdate");
     await waitFor("!$('refreshUpdate').hidden && $('updateText').innerText.includes('" + version + "')");
     assert.ok(await evaluate("$('releaseNotes').href.endsWith('/releases/tag/v" + version + "')"));
+    assert.ok(await evaluate("$('appVersion').textContent==='v'+managerVersion"));
   }
   await loaded("1.0.0");
   assert.ok(await evaluate("$('updateBar').hidden"));
-  for (const width of [375, 768, 1200]) {
+  for (const width of [320, 375, 731, 768, 1200]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:750, deviceScaleFactor:1, mobile:false});
-    assert.ok(await evaluate("$('checkUpdate').getBoundingClientRect().width>70 && document.body.scrollWidth<=innerWidth"));
+    assert.ok(await evaluate("$('appVersion').getBoundingClientRect().width>0 && $('checkUpdate').getBoundingClientRect().width>70 && document.body.scrollWidth<=innerWidth"));
   }
   await check("1.1.0");
   await evaluate("navigator.locks.request('stepmania-editor',{mode:'shared'},()=>new Promise(r=>window.releaseEditor=r))");

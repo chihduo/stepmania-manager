@@ -221,11 +221,14 @@ async function scan(rescan) {
       const result = await request(full ? "library" : "library-status");
       if (managerVersion && result.release?.current !== managerVersion)
         throw Error("The manager changed in another tab. Refresh this page.");
+      if (!managerVersion && result.release?.current) {
+        startup = result.release;
+        managerVersion = startup.current;
+        $("appVersion").textContent = "v" + managerVersion;
+      }
       if (result.songs) {
         // A save or undo finished while this response was in flight.
         if (previous !== songs) continue;
-        if (!managerVersion) startup = result.release;
-        managerVersion = result.release?.current || "";
         showLibrary(result);
       }
       if (!result.scanning) {

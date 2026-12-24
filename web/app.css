@@ -13,13 +13,13 @@ button:disabled,fieldset:disabled button{opacity:.5;cursor:default}
 header,.brand,.search,.tools,.controls,.size,.dialogHeader,.row,.playbar,nav button,#searchForm,.source{display:flex;align-items:center;gap:10px}
 header{background:var(--navy);color:white;padding:14px 25px;gap:22px;justify-content:space-between}
 .brand{font-size:18px;font-weight:700;white-space:nowrap;letter-spacing:-.5px}
-.brand span{border-left:1px solid #536176;padding-left:12px;font-weight:450;color:#d5e4ef}
+.brand small{color:#bbcada;font-size:13px;font-weight:500;letter-spacing:normal;font-variant-numeric:tabular-nums}
 .brand i{display:grid;place-items:center;width:33px;height:33px;background:#8de0c6;border-radius:10px}
 .brand i:before{content:"";border:8px solid transparent;border-right:0;border-left:12px solid #14393b;margin-left:3px}
 .search{width:min(50vw,560px);min-width:0;background:#29384e;padding:0 12px 0 0;border:1px solid #45556a;border-radius:9px;color:#bbcada}
 .search select{flex:none;color-scheme:dark;background:#34455c;color:white;border:0;border-right:1px solid #52647a;border-radius:8px 0 0 8px;padding:10px;font-size:13px}
 .search select:hover{background:#40536c}
-@media(max-width:420px){.search{gap:7px}.search svg{display:none}.search select{padding:10px 5px}}
+@media(max-width:420px),(min-width:731px) and (max-width:820px){.headerActions button{padding-inline:8px}.search{gap:7px}.search svg{display:none}.search select{padding:10px 5px}}
 .search input{outline:none;flex:1;background:none;border:0;color:white}
 .search input::placeholder{color:#bbcada}
 .search:focus-within{border-color:#86d4be}
@@ -135,11 +135,12 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #warnings,#alert{padding:10px 20px;color:var(--warn);background:#fff0d9;font-size:13px;white-space:pre-line}
 #status{padding:10px 22px;background:#eff3f7;position:sticky;bottom:0}
 #status.busy{color:var(--green);font-weight:650}
-@media(max-width:950px){main{grid-template-columns:179px minmax(0,1fr)}.brand span{display:none}.sources,.edit{padding:14px}.controls{gap:7px}.tools{padding:14px}.size input[type=range]{width:60px}#viewport{padding:1px 14px 15px}.row{flex-wrap:wrap}.source img{width:65px}}
-@media(max-width:730px){header{flex-wrap:wrap;padding:10px 14px;gap:8px}.search{width:100%;order:3}.brand span{display:block;font-size:14px}.brand{font-size:15px;gap:6px}main{display:flex;flex-direction:column}aside{display:flex;gap:10px;border-bottom:1px solid var(--line);padding:6px;flex-shrink:0}aside h3{display:none}nav{display:flex;gap:4px}nav button{white-space:nowrap;flex-shrink:0;width:auto;font-size:12px;gap:5px;padding:5px 8px}nav+nav{border-left:1px solid var(--line);padding-left:8px}.library{flex:1}.columns{display:block}.sources{max-height:none}#matches{max-height:225px;overflow:auto}.point{grid-template-columns:38px 1fr 71px 69px;gap:6px}.point button{padding:6px}.dialogHeader{padding:12px}h1,h2{font-size:19px}.controls{font-size:12px}#viewport{scrollbar-gutter:auto}.card .meta{padding:9px}.player{height:26vh}#status{font-size:12px}.brand i{display:none}}
+@media(max-width:950px){main{grid-template-columns:179px minmax(0,1fr)}header{gap:12px;padding-inline:14px}.brand{font-size:16px;gap:7px}.brand i{display:none}.sources,.edit{padding:14px}.controls{gap:7px}.tools{padding:14px}.size input[type=range]{width:60px}#viewport{padding:1px 14px 15px}.row{flex-wrap:wrap}.source img{width:65px}}
+@media(max-width:730px){header{flex-wrap:wrap;padding:10px 14px;gap:8px}.search{width:100%;order:3}.brand{font-size:15px;gap:6px}main{display:flex;flex-direction:column}aside{display:flex;gap:10px;border-bottom:1px solid var(--line);padding:6px;flex-shrink:0}aside h3{display:none}nav{display:flex;gap:4px}nav button{white-space:nowrap;flex-shrink:0;width:auto;font-size:12px;gap:5px;padding:5px 8px}nav+nav{border-left:1px solid var(--line);padding-left:8px}.library{flex:1}.columns{display:block}.sources{max-height:none}#matches{max-height:225px;overflow:auto}.point{grid-template-columns:38px 1fr 71px 69px;gap:6px}.point button{padding:6px}.dialogHeader{padding:12px}h1,h2{font-size:19px}.controls{font-size:12px}#viewport{scrollbar-gutter:auto}.card .meta{padding:9px}.player{height:26vh}#status{font-size:12px}}
 
 @media(max-width:520px){
-  header .brand span{display:none}
+  .brand{font-size:14px}
+  .brand small{font-size:12px}
   .headerActions{gap:6px}
   .headerActions button{font-size:12px;padding:7px}
   #updateBar{padding:9px 14px}
