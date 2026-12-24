@@ -207,10 +207,76 @@ class Library(unittest.TestCase):
         self.chart.write_bytes(raw + b"#MUSIC:other.ogg;\n")
         self.assertIn("Several music", self.scan()["block"])
 
+    def test_save_late_movie_without_copying_and_undo(self):
+        movie = self.folder / "Video.mp4"
+        movie.write_bytes(b"original")
+        original = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:1=video.mp4;")
+        self.chart.write_bytes(original)
+        song = self.scan()
+        self.assertFalse(song["block"])
+        self.assertTrue(catalog.playback(original)["loop"])
+        stamp = movie.stat().st_mtime_ns
+        files = snapshot(self.folder)
+        updated = install.install(self.library, song, None, {}, playback={"beat": 3.5, "loop": False})
+        self.assertEqual(updated["movie_beat"], 3.5)
+        self.assertEqual(self.chart.read_bytes(), original.replace(b"1=video.mp4", b"3.500=video.mp4=1.000=0=0=0"))
+        self.assertEqual(install.latest(self.library, updated)[1]["kind"], "playback")
+        self.assertEqual(updated["movies"], [movie.name])
+        self.assertEqual(movie.stat().st_mtime_ns, stamp)
+        install.undo(self.library, updated)
+        self.assertEqual(snapshot(self.folder), files)
+        self.assertEqual(movie.stat().st_mtime_ns, stamp)
+
+    def test_playback_during_install_and_stacked_undo(self):
+        clip = self.cache / "cut.mp4"
+        clip.write_bytes(b"example")
+        files = snapshot(self.folder)
+        song = install.install(self.library, self.scan(), clip, {}, playback={"beat": -1.25, "loop": True})
+        expected = b"-1.250=" + song["video"].encode() + b"=1.000=1=1=1"
+        self.assertIn(expected, self.chart.read_bytes())
+        updated = install.install(self.library, song, None, {}, playback={"loop": False})
+        self.assertIn(expected[:-1] + b"0", self.chart.read_bytes())
+        restored = install.undo(self.library, updated)
+        self.assertIn(expected, self.chart.read_bytes())
+        self.assertTrue((self.folder / restored["video"]).exists())
+        install.undo(self.library, restored)
+        self.assertEqual(snapshot(self.folder), files)
+
+    def test_playback_preserves_other_cues_and_named_effects(self):
+        cue = b"3.500=old.avi=1=1=0=1=StretchNoLoop==CrossFade=="
+        raw = CHART.replace(b"BGCHANGES:;", b"BPMS:0=120;\r\n#BGCHANGES:0=intro.png,\r\n"
+                            b"// 3.500=old.avi, keep this comment\r\n " + cue +
+                            b",267=outro.jpg,99999=-nosongbg-=1=0=0=0;")
+        info = catalog.playback(raw)
+        self.assertEqual((info["previous"], info["beat"], info["following"], info["loop"]), (0, 3.5, 267, False))
+        self.assertEqual(info["timing"][0]["bpm"], 120)
+        new = catalog.patch(raw, "new.mp4", {"beat": 8, "loop": True})
+        self.assertEqual(new, raw.replace(cue, b"8.000=new.mp4=1=1=0=1=StretchNormal==CrossFade=="))
+        self.assertTrue(catalog.playback(new)["loop"])
+        self.assertEqual(catalog.patch(new, "old.avi", {"beat": 3.5, "loop": False}),
+                         raw.replace(b"=1=StretchNoLoop", b"=0=StretchNoLoop"))
+        for beat in (-1, .001, 266.999, 270):
+            with self.subTest(beat=beat), self.assertRaisesRegex(ValueError, "timed image"):
+                catalog.patch(raw, "new.mp4", {"beat": beat})
+
+    def test_settings_for_implicit_movies_and_malformed_inputs(self):
+        movie = self.folder / "背景.mp4"
+        movie.write_bytes(b"movie")
+        self.assertFalse(catalog.playback(CHART)["loop"])
+        song = install.install(self.library, self.scan(), None, {}, playback={"loop": True})
+        self.assertIn(movie.name.encode(), self.chart.read_bytes())
+        self.assertTrue(catalog.playback(self.chart.read_bytes())["loop"])
+        install.undo(self.library, song)
+        self.assertEqual(self.chart.read_bytes(), CHART)
+        for value in ([], {"rate": 1}, {"beat": True}, {"loop": 1}, {"beat": -10000},
+                      {"beat": float("inf")}, {"beat": float("nan")}, {"beat": "3"}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                catalog.patch(CHART, "new.mp4", value)
+
     def test_protect_complex_charts(self):
         for cue in (b"#BGCHANGES:0=one.mp4,8=two.mp4;", b"#BGCHANGES2:0=top.png;",
                     b"#FGCHANGES:1=foreground;", b"#BGCHANGES:0=../shared.mp4;",
-                    b"#BGCHANGES:1=video.mp4;", b"#BGCHANGES:0=film.mp4=1.5;",
+                    b"#BGCHANGES:0=film.mp4=1.5;",
                     b"#BGCHANGES:0=film.mp4=1=1=0=1=Custom;",
                     b"#BGCHANGES:-10000=film.mp4;", b"#BGCHANGES:-nan=film.mp4;",
                     b"#BGCHANGES:-.483=film.mp4=1=1=0=0=StretchNoLoop=overlay.jpg=CrossFade==;",

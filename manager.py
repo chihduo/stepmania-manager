@@ -17,7 +17,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 import updates
 
-from catalog import Catalog, ROOTS, local_file
+from catalog import Catalog, ROOTS, digest, local_file, playback, read_chart, suffix
 import chartedit
 import install
 import noteskin
@@ -211,7 +211,12 @@ class Manager:
             return steps.preview(folder, song, data["key"], self.media)
         if action == "detail":
             _, record = install.latest(self.catalog, song)
-            result = dict(backup=record, audio=None, duration=None, movie_mtime_ms={})
+            result = dict(backup=record, audio=None, duration=None, movie_mtime_ms={}, playback=None)
+            if not song["block"] and suffix(song["chart"]) in (".sm", ".ssc"):
+                raw = read_chart(local_file(folder, song["chart"]))
+                if digest(raw) != song["chart_hash"]:
+                    raise ValueError("The chart changed. Rescan and reopen the song.")
+                result["playback"] = playback(raw)
             for name in song["movies"]:
                 try:
                     modified = local_file(folder, name).stat().st_mtime_ns // 1_000_000
@@ -261,7 +266,7 @@ class Manager:
             clip = PreparedClip(song["id"], song["stamp"], result["clip"], details, download)
             self.clips[ref] = clip
             return {**result, "ref": ref, "download": clip.download}
-        if action in ("install", "undo", "edit-save", "edit-undo"):
+        if action in ("install", "save-playback", "undo", "edit-save", "edit-undo"):
             if self.readonly:
                 raise ValueError("Launched in read-only mode.")
             if data.get("confirm") is not True:
@@ -274,10 +279,13 @@ class Manager:
                     return chartedit.write(self.catalog, song, data, undo=action == "edit-undo")
                 if action == "undo":
                     return install.undo(self.catalog, song)
+                if action == "save-playback":
+                    return install.install(self.catalog, song, None, {}, playback=data["playback"])
                 clip = self.clips[data["ref"]]
                 if (clip.song_id, clip.stamp) != (song["id"], song["stamp"]):
                     raise ValueError("The cut belongs to another version of the song.")
-                return install.install(self.catalog, song, self.media.resolve(clip.key), clip.details)
+                return install.install(self.catalog, song, self.media.resolve(clip.key), clip.details,
+                                       playback=data.get("playback"))
         raise ValueError("Unknown operation.")
 
 

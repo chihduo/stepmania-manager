@@ -155,13 +155,21 @@ You can listen before choosing a video. Drag the song slider to seek, or focus i
 
 Uncheck **Sync video and song** to listen and scrub the video independently while finding cut points. Your choice stays in effect while you compare videos or switch tabs for this song. The checkbox is disabled when local song audio is unavailable. While YouTube is streaming, Studio pauses local playback and hides these controls. Sync and seeking leave trim points and prepared MP4s unchanged.
 
+## Set when the background plays
+
+In **Video editor**, use **Video starts** below the song slider to choose when the first frame of the cut appears in the song. Drag the song slider and click **Set here**, type a time in song seconds, or enter a chart beat. The two fields stay linked using the song offset and tempo. Times snap to a StepMania note row. Negative seconds start the video before the audio. **Reset** restores the saved start and loop settings.
+
+Check **Loop** beside **Sync video and song** to repeat the cut while the song continues. Uncheck it to play the movie once. With sync enabled, **Play song** lets you check a delayed start and **Play cut** jumps to the movie. A later timed image still takes over at its original beat. To avoid a fade on each repetition of a prepared clip, uncheck **Fade out over the last 2 s** before preparing it.
+
+For an existing background, keep the default trim and choose **Save playback**. Studio backs up the chart and leaves the movie file untouched. **Undo playback changes** restores the previous chart. For a replacement, choose the start and loop settings before installing. You can change them after **Prepare MP4** without encoding again. These settings belong to the SM or SSC chart and apply to every difficulty. **Save MP4** exports only the cut. DWI uses a fixed start at beat zero and plays once.
+
 ## Trim and save
 
 **Start** and **End** are absolute positions in the source movie, in seconds. The initial range begins at zero and ends at the earlier of the source ending and the local song length plus two seconds, rounded down to a tenth. If the audio duration is unknown, the default uses the full source. **Use default** resets the range.
 
 Scrub the source and click **Set here** next to either point, drag the two sliders or enter times in 0.1-second steps. For example, to skip a seven-second intro and keep a 90-second clip, set Start to 7 and End to 97. A warning appears if the video is shorter than the song.
 
-For synchronized playback, **Play cut** uses the song offset. Studio accounts for movies that start before beat zero and for movies that follow a timed image. A delayed start uses the chart’s tempo changes, stops, delays and warps. If Studio cannot read the timing, it shows a warning and previews from beat zero. Check the actual start, middle and end in StepMania, especially for remixes and custom timing. The app does not match the audio waveforms or reconstruct a shortened game edit automatically.
+For synchronized playback, **Play cut** uses the song offset. Studio accounts for movies that start before beat zero and for movies that follow a timed image. A delayed start uses the chart’s tempo changes, stops, delays and warps. If Studio cannot read the song timing, only the beat field is available and the preview timing is approximate. Check the actual start, middle and end in StepMania, especially for remixes and custom timing. The app does not match the audio waveforms or reconstruct a shortened game edit automatically.
 
 **Prepare MP4** creates and verifies a silent H.264, yuv420p, 30 fps movie up to 1920 × 1080. A two-second ending fade is enabled by default and shortened for very short clips. The player switches to the rendered clip. Change either endpoint or reset the range to return to the source. **Save MP4** downloads a copy named `Artist - Title.mp4` or `Title.mp4` when the artist is missing. For matching names, Studio adds the pack name in brackets. Within one pack, it also uses the song folder or a number if the folder names look identical. Hover over the link to see the filename. Studio keeps non-Latin text and replaces characters that Windows disallows.
 
@@ -174,7 +182,7 @@ For synchronized playback, **Play cut** uses the song offset. Studio accounts fo
 3. Use **Reload Songs/Courses** in StepMania. If the old video persists, check Fast Load and the game's static or random background options.
 4. To revert, close StepMania, reopen the song, choose **Undo last installation** and confirm. You can undo earlier installations in turn.
 
-For **SM and SSC**, Studio backs up the active chart, verifies a new `vm-….mp4` in the song folder and updates the background reference. Studio can replace a single normal-speed background starting at or before beat zero. It can also replace one movie in a sequence of timed images, even when the movie starts later. For example, if a movie starts at beat 3.5 and an image appears at beat 267, Studio changes only the movie filename. Both beats, the image, transitions and original media stay in place. **Undo last installation** restores the chart and removes the managed video.
+For **SM and SSC**, Studio backs up the active chart, verifies a new `vm-….mp4` in the song folder and updates the background reference. Studio can replace a single normal-speed background or one movie in a sequence of timed images. It keeps the original start and loop settings unless you edit them. A movie cannot cross or overlap an adjacent timed image. Images, transitions and original media stay in place. **Undo last installation** restores the chart and removes the managed video.
 
 For **DWI**, StepMania plays the only movie in the song folder from beat zero. Studio leaves the `.dwi` file untouched. If one background movie is present, Studio verifies the new cut before moving the old movie into the backup folder. Undo restores that movie under its original name. Folders with multiple movies or a suspected video banner or preview are protected.
 

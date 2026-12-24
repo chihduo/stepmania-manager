@@ -143,6 +143,14 @@
                aria-label="Local song position" disabled>
         <span id="songClock">0:00.0 / —</span>
       </div>
+      <div id="movieTiming" role="group" aria-label="Background playback start">
+        <strong>Video starts</strong>
+        <label><input type="number" id="movieSeconds" step="0.01" aria-label="Background start in song seconds" disabled> s</label>
+        <label>Beat <input type="number" id="movieBeat" step="0.25" aria-label="Background start beat" disabled></label>
+        <button id="movieHere" title="Set the video start to the current song position" disabled>Set here</button>
+        <button id="movieReset" title="Restore the chart’s start and loop settings" disabled>Reset</button>
+      </div>
+      <div id="movieHint" role="status" hidden></div>
       <fieldset disabled id="trim">
         <div class="row"><h3>Trim video</h3><button id="reset">Use default</button></div>
         <div id="track"><div id="selection"></div></div>
@@ -153,6 +161,7 @@
       <div class="row trimOptions">
         <label><input type="checkbox" id="fade" checked disabled> Fade out over the last 2 s</label>
         <label id="syncOption"><input id="music" type="checkbox" checked disabled> Sync video and song</label>
+        <label title="Repeat the video while the song continues"><input type="checkbox" id="loop" disabled> Loop</label>
         <button class="primary" id="render" disabled>Prepare MP4</button>
       </div>
       <div id="review" hidden>

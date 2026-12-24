@@ -75,6 +75,18 @@ class BackgroundEdit(NamedTuple):
     template: bytes
     beat: float = 0.0
     target: int = 0
+    fields: tuple = ()
+    previous: float | None = None
+    following: float | None = None
+
+    @property
+    def loop(self):
+        # StepMania gives a named effect precedence over the legacy loop bit.
+        if not self.fields:
+            return False  # The installation template plays once.
+        if len(self.fields) > 6 and self.fields[6]:
+            return self.fields[6].lower() != b"stretchnoloop"
+        return len(self.fields) < 6 or self.fields[5].strip() == b"1"
 
 
 def _cues(tag):
@@ -105,9 +117,9 @@ def _cue_error(fields):
     # The optional extended fields are effect, second file, transition and two colors.
     effect, second, transition, *colors = (fields[6:] + [b""] * 5)[:5]
     if (any(v.strip() not in (b"0", b"1", b"") for v in fields[3:6])
-            or effect.lower() not in (b"", b"stretch", b"stretchnoloop", b"stretchrewind")
+            or effect.lower() not in (b"", b"stretch", b"stretchnormal", b"stretchnoloop", b"stretchrewind")
             or second or transition.lower() not in TRANSITIONS or any(colors)):
-        return "The background uses a second file or custom visual settings."
+        return "This background has a second file or an unsupported effect, color or transition."
     return ""
 
 
@@ -153,9 +165,10 @@ def background(raw, entries):
         if error:
             return None, targets, error
     index = 0
+    previous = following = None
     if len(cues) > 1:
         # Images before and after one movie have their own beats and transitions.
-        # Only the movie filename is editable, never the surrounding sequence.
+        # Only the movie cue is editable. Never change the surrounding sequence.
         movies = [i for i, name in enumerate(targets) if suffix(name) in MOVIES]
         if len(movies) != 1:
             return None, targets, ("Multiple movie cues. Studio cannot choose which one to replace."
@@ -165,12 +178,36 @@ def background(raw, entries):
                 or len({round(beat * ROWS_PER_BEAT) for beat in beats}) != len(beats)):
             return None, targets, "The background changes have overlapping or invalid beats."
         index = movies[0]
+        previous = max((b for b in beats if b < beats[index]), default=None)
+        following = min((b for b in beats if b > beats[index]), default=None)
     start, fields = cues[index]
     beat = float(fields[0])
     # StepMania reserves -10000 for its initial fallback.
-    if beat <= -10000 or (len(cues) == 1 and beat > 0):
-        return None, targets, "The background starts outside the intro, at beat " + str(beat) + "."
-    return BackgroundEdit(start, start + len(fields[1]), b"%s", beat, index), targets, block
+    if not -10000 < beat < 1e8:
+        return None, targets, "The background start beat is outside the supported range."
+    return BackgroundEdit(start, start + len(fields[1]), b"%s", beat, index, tuple(fields),
+                          previous, following), targets, block
+
+
+def _movie_timing(fields):
+    # Use the same timing events as Charts & dance, with the song's offset
+    # applied once in the browser. SSC per-difficulty timing is unrelated.
+    from steps import timeline
+    timing = {name: re.sub(r"//[^\r\n]*", "", fields[name])
+              for name in ("BPMS", "STOPS", "FREEZES", "DELAYS", "WARPS") if name in fields}
+    try:
+        return timeline(timing)
+    except ValueError:
+        return None
+
+
+def playback(raw):
+    entries = tags(raw)
+    span, _, reason = background(raw, entries)
+    if reason:
+        raise ValueError(reason)
+    return dict(beat=span.beat, loop=span.loop, previous=span.previous, following=span.following,
+                timing=_movie_timing(song_fields(entries)))
 
 
 def movie_lead(beat, fields):
@@ -178,16 +215,10 @@ def movie_lead(beat, fields):
     if not beat:
         return 0.0
     if beat > 0:
-        # A still can precede the movie. Use the chart player's timing events,
-        # including tempo changes and stops. The browser adds the offset once.
-        from steps import timeline
-        timing = {name: re.sub(r"//[^\r\n]*", "", fields[name])
-                  for name in ("BPMS", "STOPS", "FREEZES", "DELAYS", "WARPS") if name in fields}
-        row_beat = round(beat * ROWS_PER_BEAT) / ROWS_PER_BEAT
-        try:
-            points = timeline(timing)
-        except ValueError:
+        points = _movie_timing(fields)
+        if not points:
             return None
+        row_beat = round(beat * ROWS_PER_BEAT) / ROWS_PER_BEAT
         point = next(p for p in reversed(points) if p["beat"] <= row_beat)
         if row_beat == point["beat"]:
             return -point["hit"]
@@ -204,15 +235,73 @@ def movie_lead(beat, fields):
     return None
 
 
-def patch(raw, filename):
+def _edit_playback(raw, span, options):
+    """Change only start and loop fields, preserving other fields and comments."""
+    if not isinstance(options, dict) or options.keys() - {"beat", "loop"}:
+        raise ValueError("Invalid background playback options.")
+    fields = span.fields
+    beat = options.get("beat", span.beat)
+    loop = options.get("loop", span.loop)
+    if type(beat) not in (int, float) or not -10000 < beat < 1e8 or type(loop) is not bool:
+        raise ValueError("Choose a valid background beat and loop setting.")
+    changes = []
+
+    def replace(index, value):
+        left = span.start - len(fields[0]) - 1 + sum(len(f) + 1 for f in fields[:index])
+        field = fields[index]
+        start = left + len(field) - len(field.lstrip())
+        changes.append((start, max(start, left + len(field.rstrip())), value))
+
+    if beat != span.beat:
+        beat = round(beat, 3)
+        row = round(beat * ROWS_PER_BEAT)
+        if ((span.previous is not None and row <= round(span.previous * ROWS_PER_BEAT))
+                or (span.following is not None and row >= round(span.following * ROWS_PER_BEAT))):
+            raise ValueError("The movie start cannot cross or overlap a timed image.")
+        replace(0, f"{beat:.3f}".encode())
+    if loop != span.loop:
+        flag = b"1" if loop else b"0"
+        if len(fields) < 6:
+            defaults = [b"1.000", b"0", b"0", flag]
+            end = span.end + sum(1 + len(f) for f in fields[2:])
+            changes.append((end, end, b"=" + b"=".join(defaults[len(fields)-2:])))
+        else:
+            replace(5, flag)
+        if len(fields) > 6 and fields[6]:
+            effect = b"StretchRewind" if fields[4].strip() == b"1" else b"StretchNormal"
+            replace(6, effect if loop else b"StretchNoLoop")
+    for start, end, value in reversed(changes):
+        raw = raw[:start] + value + raw[end:]
+    return raw, beat, loop
+
+
+def patch(raw, filename, playback=None, *, keep_movie=False):
     span, expected, reason = background(raw, tags(raw))
     if reason:
         raise ValueError(reason)
-    revised = raw[:span.start] + span.template % filename.encode("ascii") + raw[span.end:]
-    _, targets, reason = background(revised, tags(revised))
-    expected[span.target:span.target + 1] = [filename]
+    if keep_movie and expected:
+        if expected[span.target].casefold() != filename.casefold():
+            raise ValueError("The active movie changed. Reopen the song.")
+        revised = raw
+    else:
+        if any(c in filename for c in ",;=\\/:#\n\r"):
+            raise ValueError("This movie name cannot be written safely in a chart.")
+        encoded = filename.encode("utf-8")
+        if not filename.isascii():
+            try:
+                raw.decode("utf-8")
+            except UnicodeDecodeError:
+                encoded = filename.encode("cp1252")
+        revised = raw[:span.start] + span.template % encoded + raw[span.end:]
+        expected[span.target:span.target + 1] = [filename]
+    updated, targets, reason = background(revised, tags(revised))
     if reason or targets != expected:
         raise ValueError("Could not verify the new background reference.")
+    if playback is not None:
+        revised, beat, loop = _edit_playback(revised, updated, playback)
+        checked, targets, reason = background(revised, tags(revised))
+        if reason or targets != expected or checked.beat != beat or checked.loop != loop:
+            raise ValueError("Could not verify the new background settings.")
     return revised
 
 
@@ -225,6 +314,16 @@ def listing(folder):
                 items.append((entry.name, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
     items.sort(key=lambda item: item[0].casefold())
     return [item[0] for item in items], digest(items)
+
+
+def song_fields(entries):
+    fields = {}
+    for match in entries:
+        key = match[1].decode().upper()
+        if key == "NOTEDATA":
+            break
+        fields.setdefault(key, decode(match[2].strip()))
+    return fields
 
 
 def describe(folder, names, stamp):
@@ -245,12 +344,7 @@ def describe(folder, names, stamp):
         entries = list(DWI_TAG.finditer(data))
     else:
         entries = tags(raw)
-    fields = {}
-    for match in entries:
-        key = match[1].decode().upper()
-        if key == "NOTEDATA":
-            break
-        fields.setdefault(key, decode(match[2].strip()))
+    fields = song_fields(entries)
 
     def named(key):
         return lower.get(fields.get(key, "").casefold())
@@ -346,9 +440,11 @@ def _record(folder, stamp, data):
     """A cached record must still describe the physical song that was indexed."""
     try:
         song = json.loads(data)
-        # Reparse only rows blocked by the old all-or-nothing sequence rule.
-        # A compatible snapshot must not keep the old warning after an update.
-        if song["block"] == "Expected one background cue. Studio protects background sequences.":
+        # Reparse old refusals that can now use one movie, a delayed start
+        # or an explicit StretchNormal effect. Other cached rows remain valid.
+        if (song["block"] == "Expected one background cue. Studio protects background sequences."
+                or str(song["block"]).startswith("The background starts outside the intro, at beat ")
+                or song["block"] == "The background uses a second file or custom visual settings."):
             return None
         rel = "/".join(folder.parts[-3:])
         if (song["path"] == rel and song["id"] == digest(rel)[:24]

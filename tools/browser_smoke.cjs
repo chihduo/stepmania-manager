@@ -122,6 +122,79 @@ async function testFullInstall() {
   await clickButton("clear");
 }
 
+async function testMoviePlayback() {
+  assert.equal(await evaluate("searchLibrary('title','Test Song')"), 1);
+  const open = async () => {
+    await clickSelector(".card");
+    await waitFor("edit && !edit.busy && edit.detail.audio && !songSeek.disabled");
+  };
+  await open();
+  assert.ok(await evaluate("$('syncOption').nextElementSibling.contains($('loop')) && !$('loop').disabled"));
+  assert.deepEqual(await evaluate("[movieSeconds.valueAsNumber, movieBeat.valueAsNumber, $('loop').checked]"),
+    [-.25, 0, false]);
+  // The song switches from 120 to 150 BPM at beat 8. Ignore split step timing.
+  await evaluate("movieSeconds.value=4.55; movieSeconds.dispatchEvent(new Event('input'))");
+  assert.equal(await evaluate("movieBeat.valueAsNumber"), 10);
+  await evaluate("movieBeat.value=20; movieBeat.dispatchEvent(new Event('input'))");
+  assert.ok(await evaluate("$('install').disabled && $('movieHint').innerText.includes('before the song ends')"));
+  await clickButton("movieReset");
+  assert.ok(await evaluate("$('review').hidden && movieBeat.valueAsNumber===0"));
+  await seekSong(1.5);
+  await clickButton("movieHere");
+  await clickButton("loop");
+  assert.deepEqual(await evaluate("[movieSeconds.valueAsNumber, movieBeat.valueAsNumber, $('loop').checked]"),
+    [1.5, 3.5, true]);
+  assert.ok(await evaluate("!edit.source && !$('install').disabled && $('install').innerText==='Save playback'"));
+  await clickSelector("#current .source");
+  await waitFor("!edit.busy && edit.source && video.readyState>=2");
+  assert.ok(await evaluate("$('install').innerText==='Save playback' && videoAt(1)===null && videoAt(2)===.5"));
+  await clickButton("install");
+  await waitFor("!edit && rows[0].movie_beat===3.5 && rows[0].video==='demo.mp4'");
+  await open();
+  assert.ok(await evaluate("$('loop').checked && movieSeconds.valueAsNumber===1.5 && $('undo').innerText==='Undo playback changes'"));
+  await clickButton("undo");
+  await waitFor("!edit && rows[0].movie_beat===0");
+  await open();
+  await clickSelector("#current .source");
+  await waitFor("!edit.busy && edit.source && video.readyState>=2");
+  await evaluate("$('start').value=1; $('end').value=1.8; $('end').dispatchEvent(new Event('input'))");
+  await clickButton("loop");
+  assert.ok(await evaluate("!$('length').classList.contains('warn')"));
+  await clickButton("music");
+  await seekSong(1);
+  await clickButton("playCut");
+  await waitFor("!video.paused && video.currentTime>1.25");
+  await waitFor("!video.paused && video.currentTime<1.2");
+  assert.ok(await evaluate("audio.paused && Math.abs(audio.currentTime-1)<.01"));
+  await clickButton("music");
+  await waitFor("!video.paused && !audio.paused && audio.currentTime>1.8 && video.currentTime<1.82");
+  await seekSong(4.1);
+  await waitFor("!audio.paused && audio.currentTime>=4.1 && !video.paused && video.currentTime<1.82");
+  await clickButton("playCut");
+  await waitFor("video.paused && audio.paused");
+  await clickButton("render");
+  await waitFor("!edit.busy && edit.cut && video.readyState>=2");
+  const ref = await evaluate("edit.cut.ref");
+  await seekSong(1);
+  await clickButton("movieHere");
+  await clickButton("replayCut");
+  await waitFor("!video.paused && !audio.paused && audio.currentTime>2.7 && video.currentTime<.85");
+  await clickButton("loop");
+  assert.ok(await evaluate("videoAt(2)===null && !$('install').disabled"));
+  await clickButton("loop");
+  assert.equal(await evaluate("edit.cut.ref"), ref);
+  await waitFor("!video.paused && audio.currentTime>3.5");
+  await seekSong(5.7);
+  await waitFor("audio.paused && video.paused && audio.currentTime>5.8");
+  await clickButton("install");
+  await waitFor("!edit && rows[0].kind==='Managed' && rows[0].movie_beat===2.5");
+  await open();
+  assert.ok(await evaluate("$('loop').checked && movieSeconds.valueAsNumber===1"));
+  await clickButton("undo");
+  await waitFor("!edit && rows[0].video==='demo.mp4'");
+  await clickButton("clear");
+}
+
 async function testEarlyMovie() {
   assert.equal(await evaluate("searchLibrary('title','Fixture 0012')"), 1);
   await clickSelector(".card");
@@ -131,6 +204,10 @@ async function testEarlyMovie() {
   assert.ok(await evaluate("!$('review').hidden && !$('install').disabled && $('install').innerText==='Install full video'"));
   await evaluate("$('start').value=1.2; $('start').dispatchEvent(new Event('input'))");
   const lead = 23 / 48 * 60 / 126 - .221;
+  assert.ok(await evaluate("!$('loop').checked && videoAt(6)===null"));
+  await evaluate("movieBeat.value=12; movieBeat.dispatchEvent(new Event('input'))");
+  assert.ok(await evaluate("$('movieHint').innerText.includes('before the image')"));
+  await clickButton("movieReset");
   assert.ok(Math.abs(await evaluate("videoAt(1)") - (2.2 + lead)) < .00001);
   await clickButton("render");
   await waitFor("!edit.busy && edit.cut && video.readyState>=2");
@@ -155,6 +232,7 @@ async function testDwiInstall() {
     await clickSelector(".card");
     await waitFor("edit && !edit.busy && edit.detail.audio");
     assert.equal(await evaluate("Number(edit.song.offset)"), -.25);
+    assert.ok(await evaluate("$('loop').disabled && movieSeconds.disabled && movieBeat.disabled"));
     await clickSelector("#current .source");
     await waitFor("!edit.busy && edit.source && video.readyState>=2");
     await clickButton("render");
@@ -997,6 +1075,7 @@ async function test() {
   await testLibrarySearch();
   await testDwiInstall();
   await testFullInstall();
+  await testMoviePlayback();
   await testEarlyMovie();
   await testLegacyCharts();
   await testHoldRelease();

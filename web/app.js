@@ -292,7 +292,10 @@ async function task(message, work, write = false) {
   warn("");
   status(message, true);
   $("close").disabled = write;
-  if (write) $("trim").disabled = $("fade").disabled = true;
+  if (write) {
+    $("trim").disabled = $("fade").disabled = true;
+    playbackControls(session);
+  }
   for (const id of ["render", "install", "undo", "upload", "loadMore"]) $(id).disabled = true;
   try {
     const summary = await work(session);
@@ -306,7 +309,10 @@ async function task(message, work, write = false) {
     if (session === edit) {
       session.busy = session.writing = false;
       for (const id of ["close", "undo", "upload", "loadMore"]) $(id).disabled = false;
-      if (write) $("trim").disabled = $("fade").disabled = !session.source;
+      if (write) {
+        $("trim").disabled = $("fade").disabled = !session.source;
+        playbackControls(session);
+      }
       updateReview(session);
       $("render").disabled = !valid();
     }
@@ -363,6 +369,7 @@ function startVideoEditor(session) {
   $("intro").hidden = false;
   $("clock").textContent = "0:00.0";
   $("fade").checked = true;
+  loadPlayback(session);
   syncToggle.checked = true;
   updateSongBar();
   $("upload").value = "";
@@ -382,17 +389,18 @@ function startVideoEditor(session) {
     const detail = await request("detail", {song:song.id, stamp:song.stamp});
     if (edit !== session) return;
     session.detail = detail;
+    loadPlayback(session);
     for (const {file, button} of choices) showModified(button, detail.movie_mtime_ms?.[file]);
     if (detail.audio) audio.src = "media/" + detail.audio;
     if (detail.music_error) warn(detail.music_error);
     if (detail.duration) info.unshift("Song " + time(detail.duration) + " · " + song.music);
-    if (song.movie_beat) {
+    if (!detail.playback && song.movie_beat) {
       const delay = Math.round(-1000 * ((Number(song.offset) || 0) + song.movie_lead));
       const timing = song.movie_lead == null ? "Timing unavailable. Preview uses beat zero." :
         delay === 0 ? "The movie and song start together." :
         "The movie starts " + Math.abs(delay) + " ms " + (delay > 0 ? "after" : "before") + " the song.";
       info.push("Movie at beat " + song.movie_beat + ". " + timing);
-    } else if (Math.abs(Number(song.offset)) >= 0.1) {
+    } else if (!detail.playback && Math.abs(Number(song.offset)) >= 0.1) {
       info.push("Chart offset " + Number(song.offset) + " s. Preview approximates beat zero.");
     }
     $("summary").textContent = info.join("\n");
@@ -414,7 +422,11 @@ function releaseSong() {
 function stopCut() {
   if (synced()) releaseSong();
   video.pause();
-  if (edit) edit.playing = null;
+  if (edit) {
+    edit.playing = null;
+    edit.wrapping = false;
+    cancelAnimationFrame(edit.loopFrame);
+  }
   updateCutButton();
 }
 
@@ -461,6 +473,7 @@ $("backToEditor").onclick = () => closeYouTubePreview(true);
 // A failed preview must always leave the editor and its other tab usable.
 function updateVideoUndo(record) {
   const chart = record?.kind === "chart";
+  $("undo").textContent = record?.kind === "playback" ? "Undo playback changes" : "Undo last installation";
   $("undo").hidden = !record || chart || readonly;
   if (chart) warn("Undo the latest save to " + record.chart + " in Edit charts before restoring an earlier video.");
   else if (record && record.state !== "installed") warn("Interrupted operation. Use Undo to restore the previous version.");
@@ -557,6 +570,7 @@ function loadSource(action, args, label, button) {
     const source = await request(action, args instanceof File ? args : {song:session.song.id, stamp:session.song.stamp, ...args});
     if (edit !== session) return;
     session.source = source;
+    session.currentMovie = action === "local" && label === session.song.video;
     session.label = label;
     session.downloaded = isDownload(action, label, session.detail.backup);
     session.previewCut = false;
@@ -570,6 +584,8 @@ function loadSource(action, args, label, button) {
     resetTrim();
     if (window.innerWidth < 731) document.querySelector(".player").scrollIntoView();
     else if (action === "upload" && source.direct) $("review").scrollIntoView({block:"nearest"});
+    if (session.currentMovie && session.detail.playback)
+      return "Adjust Video starts or Loop to save playback without changing the movie. Use Prepare MP4 for a new cut.";
     if (source.direct && !installBlock(session))
       return "Close StepMania to install the full video. Use Prepare MP4 to apply the trim and fade settings.";
     if (action !== "youtube" && !source.direct)
@@ -701,6 +717,100 @@ $("searchForm").onsubmit = e => {
   searchVideos(false);
 };
 
+// Playback is stored on the song. It never invalidates a prepared video cut.
+const beatInput = $("movieBeat"), secondsInput = $("movieSeconds"), loopToggle = $("loop");
+const rowBeat = beat => Math.round(beat * 48) / 48;
+const roundMillis = n => Math.round(n * 1000) / 1000;
+const offset = session => Number(session.song.offset) || 0;
+function startSeconds(session) {
+  if (session.timing && Number.isFinite(beatInput.valueAsNumber))
+    return session.timing.seconds(rowBeat(beatInput.valueAsNumber)) - offset(session);
+  return -offset(session) - (session.song.movie_lead ?? 0);
+}
+function playbackControls(session) {
+  const disabled = !session.detail.playback || session.writing;
+  beatInput.disabled = loopToggle.disabled = $("movieReset").disabled = disabled;
+  secondsInput.disabled = disabled || !session.timing;
+  $("movieHere").disabled = secondsInput.disabled || !session.detail.audio;
+}
+function loadPlayback(session) {
+  const p = session.detail.playback;
+  session.timing = p?.timing && typeof chartTiming === "function" ? chartTiming(p.timing) : null;
+  beatInput.value = p?.beat ?? "";
+  secondsInput.value = session.timing ? roundMillis(startSeconds(session)) : "";
+  loopToggle.checked = !!p?.loop;
+  playbackControls(session);
+  playbackHint(session);
+}
+function playbackError(session) {
+  const p = session.detail.playback;
+  if (!p) return "";
+  const beat = beatInput.valueAsNumber;
+  if (!(beat > -10000 && beat < 1e8) || (session.timing && !Number.isFinite(secondsInput.valueAsNumber)))
+    return "Enter a valid video start.";
+  if (p.previous != null && rowBeat(beat) <= rowBeat(p.previous))
+    return "Start the movie after the image at beat " + p.previous + ".";
+  if (p.following != null && rowBeat(beat) >= rowBeat(p.following))
+    return "Start the movie before the image at beat " + p.following + ".";
+  if (session.timing && session.detail.duration && beat !== p.beat && startSeconds(session) >= session.detail.duration)
+    return "The video must start before the song ends.";
+  return "";
+}
+function playbackChanges(session) {
+  const p = session.detail.playback;
+  if (!p) return;
+  const result = {};
+  if (beatInput.valueAsNumber !== p.beat) result.beat = roundMillis(beatInput.valueAsNumber);
+  if (loopToggle.checked !== p.loop) result.loop = loopToggle.checked;
+  if (Object.keys(result).length) return result;
+}
+function playbackHint(session) {
+  const hint = $("movieHint"), error = playbackError(session);
+  let message = "";
+  if (/\.dwi$/i.test(session.song.chart)) message = "DWI movies start at beat zero and play once.";
+  else if (session.detail.playback && !session.timing) message = "Song timing unavailable. Set the start by beat only.";
+  else if (session.detail.playback && playbackChanges(session)) {
+    message = readonly ? "Read-only preview. Playback settings cannot be saved." :
+      "Start and loop apply to the chart. The exported MP4 contains only the cut.";
+  }
+  hint.textContent = error || message;
+  hint.hidden = !hint.textContent;
+  hint.classList.toggle("warn", !!error);
+}
+function changePlayback(fromSeconds) {
+  if (!edit?.detail.playback || edit.writing) return;
+  if (edit.playing) stopCut();
+  if (fromSeconds) {
+    const t = secondsInput.valueAsNumber;
+    beatInput.value = Number.isFinite(t) ? roundMillis(rowBeat(edit.timing.beat(t + offset(edit)))) : "";
+  } else if (edit.timing) {
+    secondsInput.value = Number.isFinite(beatInput.valueAsNumber) ? roundMillis(startSeconds(edit)) : "";
+  }
+  playbackHint(edit);
+  updateReview(edit);
+}
+beatInput.oninput = () => changePlayback(false);
+secondsInput.oninput = () => changePlayback(true);
+secondsInput.onchange = () => {
+  if (edit?.timing && Number.isFinite(beatInput.valueAsNumber)) secondsInput.value = roundMillis(startSeconds(edit));
+};
+$("movieHere").onclick = () => {
+  secondsInput.value = audio.currentTime;
+  changePlayback(true);
+  secondsInput.onchange();
+};
+$("movieReset").onclick = () => {
+  stopCut();
+  loadPlayback(edit);
+  updateReview(edit);
+};
+loopToggle.onchange = () => {
+  cancelAnimationFrame(edit.loopFrame);
+  loopFrame();
+  playbackHint(edit);
+  updateReview(edit);
+};
+
 const start = () => $("start").valueAsNumber, end = () => $("end").valueAsNumber;
 function valid() {
   return !!edit?.source && start() >= 0 && end() <= edit.source.duration && end() - start() >= 0.099999;
@@ -728,12 +838,6 @@ function changed(endpoint) {
   const ok = valid();
   $("render").disabled = !ok || edit.busy;
   $("playCut").disabled = $("replayCut").disabled = !ok;
-  const difference = edit.detail.duration - (b - a);
-  $("length").textContent = ok ?
-    time(b-a) + " selected  ·  " + (difference > 0.1 ? difference.toFixed(1) + " s shorter than the song" :
-      "Default is 0 to song length + 2 s, capped at source end.") :
-    "Choose at least 0.1 s inside the source, with the end after the start.";
-  $("length").classList.toggle("warn", !ok || difference > 0.1);
   $("selection").style.marginLeft = (ok ? a * 100 / duration : 0) + "%";
   $("selection").style.width = (ok ? (b-a) * 100 / duration : 0) + "%";
   if (ok && endpoint) video.currentTime = endpoint === "end" ? Math.max(a,b-0.05) : a;
@@ -789,18 +893,26 @@ function playSong() {
 
 // The source uses absolute movie time, whereas the prepared MP4 starts at zero.
 const cutStart = () => edit.previewCut ? 0 : start();
-// At audio time zero, an early background has already advanced by its lead.
-const songOrigin = () => cutStart() + (Number(edit.song.offset) || 0) + (edit.song.movie_lead ?? 0);
+const cutLength = () => edit.previewCut ? edit.cut.duration : end() - start();
+const songOrigin = () => cutStart() - startSeconds(edit);
+function pastMovie(position) {
+  const next = edit.detail.playback?.following;
+  return next != null && edit.timing && position >= edit.timing.seconds(rowBeat(next)) - offset(edit);
+}
+// Keep the elapsed time of previous repetitions separate from the player's
+// position inside this cut. A video loop never rewinds the local song.
 function videoAt(position) {
-  if (!valid()) return null;
-  const target = position + songOrigin();
-  return target >= cutStart() && target < cutStart() + end() - start() ? target : null;
+  if (!valid() || pastMovie(position)) return null;
+  const elapsed = position - startSeconds(edit);
+  if (elapsed < 0 || (!loopToggle.checked && elapsed >= cutLength())) return null;
+  return cutStart() + elapsed % cutLength();
 }
 function syncVideo() {
   if (edit?.playing || !syncEnabled()) return false;
-  const target = videoAt(audio.ended ? 0 : audio.currentTime);
+  const position = audio.ended ? 0 : audio.currentTime;
+  const target = videoAt(position);
   if (target === null) return false;
-  playCut(target);
+  playCut(target, position);
   return true;
 }
 function startSong(replay) {
@@ -814,16 +926,24 @@ $("playSong").onclick = () => {
   audio.pause();
 };
 $("replaySong").onclick = () => startSong(true);
-// With a negative chart offset the song can start before the first frame.
-// Join it once the song position reaches the selected video range.
+// Join a late movie when the song reaches it. A following still ends the
+// movie without interrupting the song.
 audio.ontimeupdate = () => {
-  if (!audio.paused && !audio.ended) syncVideo();
+  if (audio.paused || audio.ended) return;
+  if (synced() && edit.playing === "cut" && pastMovie(audio.currentTime)) {
+    stopCut();
+    playSong();
+  } else syncVideo();
+};
+audio.onended = () => {
+  if (synced() && edit.playing === "cut" && loopToggle.checked) stopCut();
 };
 songSeek.oninput = () => {
   const position = songSeek.valueAsNumber;
   if (synced()) {
     const target = videoAt(position);
     if (target !== null) {
+      edit.cycle = position - target + songOrigin();
       video.currentTime = target;
     } else {
       // The local song can extend beyond either end of the movie.
@@ -838,8 +958,9 @@ songSeek.oninput = () => {
 
 function syncMusic() {
   if (!synced() || video.paused || video.seeking || video.readyState < 3) return;
-  const elapsed = video.currentTime - songOrigin();
-  if (!valid() || elapsed < 0 || elapsed >= edit.detail.duration) return audio.pause();
+  const elapsed = video.currentTime - songOrigin() + (edit.playing === "cut" ? edit.cycle : 0);
+  if (elapsed >= audio.duration && edit.playing === "cut" && loopToggle.checked) return stopCut();
+  if (!valid() || elapsed < 0 || elapsed >= audio.duration) return audio.pause();
   if (audio.playbackRate !== video.playbackRate) audio.playbackRate = video.playbackRate;
   if (Math.abs(audio.currentTime - elapsed) > 0.15) audio.currentTime = elapsed;
   if (audio.paused) playSong();
@@ -848,12 +969,16 @@ syncToggle.onchange = () => {
   if (syncToggle.checked) {
     if (video.paused && !audio.paused) startSong(false);
     else syncMusic();
-  } else if (edit.playing) releaseSong();
+  } else if (edit.playing) {
+    edit.cycle = 0;
+    releaseSong();
+  }
 };
-async function playCut(position) {
+async function playCut(position, songTime = position - songOrigin()) {
+  edit.cycle = songTime - position + songOrigin();
   if (syncEnabled()) {
     audio.pause();
-    audio.currentTime = Math.max(0, Math.min(audio.duration, position - songOrigin()));
+    audio.currentTime = Math.max(0, Math.min(audio.duration, songTime));
   }
   video.muted = true;
   video.currentTime = position;
@@ -871,33 +996,63 @@ $("playCut").onclick = () => {
   // A pause keeps the active cut. Reaching its end or changing the trim clears it.
   const resume = edit.playing === "cut" && !video.ended;
   if (resume && !video.paused) return video.pause();
-  playCut(resume ? video.currentTime : cutStart());
+  if (resume) playCut(video.currentTime, video.currentTime - songOrigin() + edit.cycle);
+  else playCut(cutStart());
 };
 $("replayCut").onclick = () => playCut(cutStart());
+// timeupdate alone can overshoot a short trim by a quarter of a second.
+function loopFrame() {
+  if (edit?.playing !== "cut" || !loopToggle.checked || video.paused) return;
+  if (!video.seeking && video.currentTime >= cutStart() + cutLength()) repeatCut();
+  edit.loopFrame = requestAnimationFrame(loopFrame);
+}
+function repeatCut() {
+  if (edit.wrapping) return;
+  edit.wrapping = true;
+  const extra = Math.max(0, video.currentTime - cutStart() - cutLength()) % cutLength();
+  if (synced()) edit.cycle += cutLength();
+  video.currentTime = cutStart() + extra;
+  if (video.paused) video.play().catch(error => {
+    if (error.name !== "AbortError") warn(error.message);
+  });
+}
 video.onplay = updateCutButton;
 // The video's own play button can preview the whole source beyond the trim.
 video.onplaying = () => {
   if (!edit?.source || video.paused) return;
   edit.playing ??= "source";
+  cancelAnimationFrame(edit.loopFrame);
+  loopFrame();
   syncMusic();
 };
 video.onratechange = syncMusic;
 video.onwaiting = video.onseeking = () => {
-  if (synced()) audio.pause();
+  if (synced() && !edit.wrapping) audio.pause();
+};
+video.onseeked = () => {
+  if (edit) edit.wrapping = false;
 };
 video.onpause = () => {
   if (!video.paused) return;
+  if (video.ended && edit?.playing === "cut" && loopToggle.checked) return;
   if (synced()) releaseSong();
   if (edit?.playing === "source") edit.playing = null;
   updateCutButton();
 };
-video.onended = () => { if (edit?.playing) stopCut(); };
+video.onended = () => {
+  if (!video.ended || !edit?.playing) return;
+  if (edit.playing === "cut" && loopToggle.checked) repeatCut();
+  else stopCut();
+};
 video.ontimeupdate = () => {
   if (!edit?.source) return;
   const t = video.currentTime + (edit.previewCut ? start() : 0);
   $("clock").textContent = time(t) + " / " + time(edit.source.duration);
   if (!edit.playing) return;
-  if (edit.playing === "cut" && (t >= end() || t < start() - 0.05)) stopCut();
+  if (edit.playing === "cut" && video.currentTime >= cutStart() + cutLength()) {
+    if (loopToggle.checked) repeatCut();
+    else stopCut();
+  } else if (edit.playing === "cut" && t < start() - 0.05) stopCut();
   else syncMusic();
 };
 video.onerror = () => {
@@ -907,6 +1062,8 @@ video.onerror = () => {
 function installBlock(session) {
   if (readonly) return "Read-only session. Restart Studio without --read-only to install.";
   if (session.song.block) return session.song.block;
+  const error = playbackError(session);
+  if (error) return error;
   if (!session.detail.audio) return "Song audio unavailable. Check the music file and reopen this song.";
   return "";
 }
@@ -916,30 +1073,50 @@ function installSummary(song) {
     const backup = song.video ? "Studio will move " + song.video + " to the backup folder. " : "";
     return backup + "StepMania will play this cut from beat zero for every difficulty. The DWI file stays unchanged.";
   }
-  if (song.targets.length > 1) {
-    return "Studio will back up " + song.chart + " and replace the movie at beat " + song.movie_beat +
-      " for every difficulty. Timed images, transitions and original files stay in place.";
-  }
-  const timing = song.movie_beat < 0 ? " The start at beat " + song.movie_beat + " and the transition stay unchanged." : "";
-  return "Installation backs up " + song.chart +
-    " and updates the background for every difficulty." + timing + " The original movie stays in place.";
+  const mode = loopToggle.checked ? "loops" : "plays once";
+  return "Studio will back up " + song.chart + ". The movie starts at beat " + (playbackChanges(edit)?.beat ?? beatInput.value) +
+    " and " + mode + " for every difficulty." +
+    (song.targets.length > 1 ? " Timed images and transitions stay in place." : "");
 }
 
+function defaultTrim(session) {
+  return start() === 0 && (end() === defaultEnd(session) || end() === Number($("end").max));
+}
+function savingPlayback(session) {
+  return !session.cut && !!session.song.video && !!playbackChanges(session) &&
+    (!session.source || (session.currentMovie && defaultTrim(session)));
+}
+function updateLength(session) {
+  const length = end() - start();
+  const difference = session.detail.duration - length;
+  const loop = loopToggle.checked;
+  const ok = valid();
+  const description = loop ? "Repeats while the song continues." :
+    difference > 0.1 ? difference.toFixed(1) + " s shorter than the song" :
+      "Default is 0 to song length + 2 s, capped at source end.";
+  $("length").textContent = ok ? time(length) + " selected  ·  " + description :
+    "Choose at least 0.1 s inside the source, with the end after the start.";
+  $("length").classList.toggle("warn", !ok || (!loop && difference > 0.1));
+}
 function updateReview(session) {
   const {cut, source} = session;
-  // Keep the shortcut separate from a custom trim. Use default brings it back.
-  const full = source?.direct && start() === 0 &&
-    (end() === defaultEnd(session) || end() === Number($("end").max));
+  if (source) updateLength(session);
+  const settingsOnly = savingPlayback(session);
+  const full = source?.direct && defaultTrim(session);
   const block = installBlock(session);
-  $("review").hidden = !cut && !full;
+  $("review").hidden = !cut && !full && !settingsOnly;
   $("install").disabled = session.busy || $("review").hidden || !!block;
   if ($("review").hidden) return;
-  $("install").textContent = cut ? "Install for this song" : "Install full video";
+  $("install").textContent = settingsOnly ? "Save playback" : cut ? "Install for this song" : "Install full video";
   $("export").hidden = !cut;
   $("export").download = $("export").title = cut?.download || "";
   if (cut) $("export").href = "export/" + cut.ref;
   else $("export").removeAttribute("href");
   $("review").classList.toggle("blocked", !!block);
+  if (settingsOnly) {
+    $("change").textContent = block || "Keep " + session.song.video + " unchanged. " + installSummary(session.song);
+    return;
+  }
   const summary = cut ?
     "Verified MP4 · " + time(cut.duration) + " · " + (cut.size / 1048576).toFixed(1) + " MiB · " :
     "Full video · " + time(source.duration) + " · No trim, fade or re-encoding. " +
@@ -967,9 +1144,11 @@ $("render").onclick = () => task("Encoding and verifying a silent MP4…", async
 });
 function writeSong(action) {
   const s = edit.song;
+  if (action === "install" && savingPlayback(edit)) action = "save-playback";
   if (action === "undo") {
     const backup = edit.detail.backup;
-    const description = backup?.kind !== "dwi" ?
+    const description = backup?.kind === "playback" ?
+      "Restore the previous start and loop settings? The movie stays in place." : backup?.kind !== "dwi" ?
       "Restore the previous chart and remove its unchanged, managed replacement video?" :
       (backup.previous_movie ? "Remove the installed video and restore " + backup.previous_movie.name + "?" :
         "Remove the installed video and leave the DWI file unchanged?");
@@ -989,11 +1168,13 @@ function writeSong(action) {
       ref = original.ref;
       status("Installing the full video…", true);
     }
-    const updated = await request(action, {...target, ref, confirm:true});
+    const playback = action === "undo" ? undefined : playbackChanges(session);
+    const updated = await request(action, {...target, ref, playback, confirm:true});
     songs = songs.map(item => item.id === s.id ? updated : item);
     filter(false);
     dialog.close();
-    $("warnings").textContent = (action === "undo" ? "Restored " : "Installed video for ") + s.path +
+    const prefix = action === "undo" ? "Restored " : action === "save-playback" ? "Saved playback for " : "Installed video for ";
+    $("warnings").textContent = prefix + s.path +
       ". Use Reload Songs/Courses in StepMania to check the result.";
     $("warnings").hidden = false;
   }, true);

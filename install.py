@@ -113,7 +113,8 @@ def dwi_restore_pair(folder, journal, record):
     return archive, target
 
 
-def install(catalog, song, clip, details):
+def install(catalog, song, clip, details, *, playback=None):
+    """With no replacement clip, journal only a change to the existing movie cue."""
     folder = catalog.fresh(song)
     _, previous = latest(catalog, song)
     if previous and previous["state"] != "installed":
@@ -123,17 +124,31 @@ def install(catalog, song, clip, details):
     if digest(original) != song["chart_hash"]:
         raise ValueError("The chart changed. Rescan the library.")
     token = uuid.uuid4().hex[:16]
-    name = "vm-" + token + ".mp4"
+    settings_only = clip is None
+    name = song["video"] if settings_only else "vm-" + token + ".mp4"
     dwi = suffix(chart.name) == ".dwi"
-    revised = original if dwi else patch(original, name)
+    if dwi and (settings_only or playback is not None):
+        raise ValueError("DWI backgrounds always start at beat zero and play once.")
+    if settings_only:
+        if not name or name not in song["movies"]:
+            raise ValueError("Choose a movie to install first.")
+        local_file(folder, name)
+    revised = original if dwi else patch(original, name, playback, keep_movie=settings_only)
+    if settings_only and revised == original:
+        raise ValueError("The background settings are unchanged.")
     storage = backup_dir(catalog, song)
     storage.mkdir(parents=True, exist_ok=True)
     journal = storage / f"{time.time_ns()}-{token}.json"
     destination = folder / name
-    if shutil.disk_usage(folder).free < clip.stat().st_size + 2 * len(original) + 1024 * 1024:
+    copy_size = 0 if settings_only else clip.stat().st_size
+    if shutil.disk_usage(folder).free < copy_size + 2 * len(original) + 1024 * 1024:
         raise ValueError("Insufficient free space to install this clip.")
     record = dict(path=song["path"], chart=chart.name, old=digest(original),
-                  new=digest(revised), movie=name, checksum=hash_file(clip), details=details)
+                  new=digest(revised), movie=name, details=details, playback=playback)
+    if settings_only:
+        record["kind"] = "playback"
+    else:
+        record["checksum"] = hash_file(clip)
     if dwi:
         record.update(kind="dwi", previous_movie=None)
         if song["movies"]:
@@ -144,14 +159,18 @@ def install(catalog, song, clip, details):
     save_record(journal, record, "pending")
     made = False
     try:
-        # Never reuse an existing movie name. Switch the chart only after copy verification.
-        with destination.open("xb") as target, clip.open("rb") as source:
-            made = True
-            shutil.copyfileobj(source, target, 1024 * 1024)
-            target.flush()
-            os.fsync(target.fileno())
-        if hash_file(destination) != record["checksum"] or read_chart(chart) != original:
-            raise ValueError("Movie copy failed verification or chart changed during install.")
+        if settings_only:
+            if listing(folder)[1] != song["stamp"] or read_chart(chart) != original:
+                raise ValueError("The chart changed. Reopen this song.")
+        else:
+            # Never reuse an existing movie name. Switch the chart only after copy verification.
+            with destination.open("xb") as target, clip.open("rb") as source:
+                made = True
+                shutil.copyfileobj(source, target, 1024 * 1024)
+                target.flush()
+                os.fsync(target.fileno())
+            if hash_file(destination) != record["checksum"] or read_chart(chart) != original:
+                raise ValueError("Movie copy failed verification or chart changed during install.")
         if dwi:
             # StepMania selects a DWI movie only when exactly one is present.
             # Keep the old one until the replacement has passed verification.
@@ -182,20 +201,28 @@ def undo(catalog, song):
         raise ValueError("Undo the latest chart save in Edit charts first.")
     if not record or record["path"] != song["path"] or record["chart"] != song["chart"]:
         raise ValueError("No matching backup for this chart.")
-    name = "vm-" + journal.stem.split("-")[1] + ".mp4"
+    settings_only = record.get("kind") == "playback"
+    name = record["movie"] if settings_only else "vm-" + journal.stem.split("-")[1] + ".mp4"
     if name != record["movie"]:
         raise ValueError("Invalid movie manifest.")
     original = read_chart(local_file(journal.parent, journal.with_suffix(".bak").name))
     dwi = suffix(song["chart"]) == ".dwi"
     if dwi != (record.get("kind") == "dwi"):
         raise ValueError("The movie backup does not match the chart format.")
-    expected = original if dwi else patch(original, name)
+    expected = original if dwi else patch(original, name, record.get("playback"), keep_movie=settings_only)
     if digest(original) != record["old"] or digest(expected) != record["new"]:
         raise ValueError("The original backup changed.")
     chart = local_file(folder, song["chart"])
     now = read_chart(chart)
     if now != expected and not (record["state"] in ("pending", "restoring") and now == original):
         raise ValueError("The chart changed since installation. Both versions were kept.")
+    if settings_only:
+        # The original movie is user-owned. Undo only the chart bytes.
+        save_record(journal, record, "restoring")
+        if now != original:
+            atomic(chart, original)
+        save_record(journal, record, "undone")
+        return catalog.update(folder)
     movie = folder / name
     if movie.is_symlink() or (movie.exists() and hash_file(movie) != record["checksum"]):
         raise ValueError("The installed movie changed. Both versions were kept.")
