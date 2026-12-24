@@ -74,6 +74,41 @@ class BackgroundEdit(NamedTuple):
     end: int
     template: bytes
     beat: float = 0.0
+    target: int = 0
+
+
+def _cues(tag):
+    """Keep byte offsets so a replacement cannot match a comment or another cue."""
+    # Mask line comments before splitting. Their commas and equals signs are not fields.
+    value = re.sub(rb"//[^\r\n]*", lambda m: b" " * len(m[0]), tag[2])
+    for match in re.finditer(rb"[^,]+", value):
+        cue = match[0].strip()
+        if not cue:
+            continue
+        fields = cue.split(b"=")
+        if (len(fields) > 1 and fields[1].strip().lower() == b"-nosongbg-"
+                and re.fullmatch(rb"[\d.+-]+", fields[0].strip())):
+            continue
+        start = tag.start(2) + match.start() + len(match[0]) - len(match[0].lstrip())
+        yield start + len(fields[0]) + 1, fields
+
+
+def _cue_error(fields):
+    if (not 2 <= len(fields) <= 11 or not fields[1].strip()
+            or not re.fullmatch(rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", fields[0].strip())):
+        return "Unrecognized background cue."
+    ext = suffix(decode(fields[1].strip()))
+    if ext not in MOVIES | IMAGES or any(c in fields[1] for c in (b"/", b"\\", b":", b"\r", b"\n")):
+        return "The background must be a movie or image in this song folder."
+    if len(fields) > 2 and not re.fullmatch(rb"1(?:\.0*)?", fields[2].strip()):
+        return "Studio can only replace a background that plays at 1× speed."
+    # The optional extended fields are effect, second file, transition and two colors.
+    effect, second, transition, *colors = (fields[6:] + [b""] * 5)[:5]
+    if (any(v.strip() not in (b"0", b"1", b"") for v in fields[3:6])
+            or effect.lower() not in (b"", b"stretch", b"stretchnoloop", b"stretchrewind")
+            or second or transition.lower() not in TRANSITIONS or any(colors)):
+        return "The background uses a second file or custom visual settings."
+    return ""
 
 
 def background(raw, entries):
@@ -86,13 +121,16 @@ def background(raw, entries):
     if (len(CONTROL.findall(raw)) != len(changes) or len(main) > 1
             or any(m not in main and m[2].strip() for m in changes)):
         block = "Additional, duplicate or unrecognized background layers."
+    cues = []
     for m in changes:
         if m[1].upper() == b"FGCHANGES":
             continue
-        for cue in m[2].split(b","):
-            fields = cue.split(b"=")
-            if len(fields) > 1 and fields[1].strip().lower() != b"-nosongbg-":
-                targets.append(decode(fields[1].strip()))
+        parsed = list(_cues(m))
+        targets.extend(decode(fields[1].strip()) for _, fields in parsed if len(fields) > 1)
+        if m in main:
+            cues = parsed
+    if block:
+        return None, targets, block
     if not main:
         # Insert before the first step block, outside the SSC step sections.
         notes = re.search(rb"(?mi)^[ \t]*#(?:NOTEDATA|NOTES2?)\s*:", raw)
@@ -104,42 +142,57 @@ def background(raw, entries):
     tag = main[0]
     if not tag[2].strip():
         return BackgroundEdit(tag.start(2), tag.end(2), b"0.000=%s=1.000=1=1=0"), targets, block
-    cues = [c.strip() for c in tag[2].split(b",") if c.strip()]
-    actual = [c for c in cues if not re.fullmatch(rb"[\d.+-]+=-nosongbg-(?:=.*)?", c, re.I)]
-    if not actual and len(cues) == 1 and not block:
+    if not cues and re.fullmatch(rb"\s*[\d.+-]+=-nosongbg-(?:=[^,]*)?,?\s*", tag[2], re.I):
         # A lone -nosongbg- marker is a loader directive, not an authored sequence.
         at = tag.start(2)
         return BackgroundEdit(at, at, b"0.000=%s=1.000=1=1=0,"), targets, block
-    if len(actual) != 1:
-        return None, targets, "Expected one background cue. Studio protects background sequences."
-    fields = actual[0].split(b"=")
-    if (not 2 <= len(fields) <= 11 or not fields[1].strip()
-            or not re.fullmatch(rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", fields[0].strip())):
+    if not cues:
         return None, targets, "Unrecognized background cue."
+    for _, fields in cues:
+        error = _cue_error(fields)
+        if error:
+            return None, targets, error
+    index = 0
+    if len(cues) > 1:
+        # Images before and after one movie have their own beats and transitions.
+        # Only the movie filename is editable, never the surrounding sequence.
+        movies = [i for i, name in enumerate(targets) if suffix(name) in MOVIES]
+        if len(movies) != 1:
+            return None, targets, ("Multiple movie cues. Studio cannot choose which one to replace."
+                                   if movies else "This image sequence has no movie cue to replace.")
+        beats = [float(fields[0]) for _, fields in cues]
+        if (any(not -10000 < beat < 1e8 for beat in beats)
+                or len({round(beat * ROWS_PER_BEAT) for beat in beats}) != len(beats)):
+            return None, targets, "The background changes have overlapping or invalid beats."
+        index = movies[0]
+    start, fields = cues[index]
     beat = float(fields[0])
-    # StepMania inserts its initial fallback at -10000. A single movie can
-    # start before beat zero, including at a fractional beat within the intro.
-    if not -10000 < beat <= 0:
+    # StepMania reserves -10000 for its initial fallback.
+    if beat <= -10000 or (len(cues) == 1 and beat > 0):
         return None, targets, "The background starts outside the intro, at beat " + str(beat) + "."
-    if len(fields) > 2 and not re.fullmatch(rb"1(?:\.0*)?", fields[2].strip()):
-        return None, targets, "Studio can only replace a background that plays at 1× speed."
-    if (suffix(decode(fields[1].strip())) not in MOVIES | IMAGES
-            or any(c in fields[1] for c in (b"/", b"\\", b":"))):
-        return None, targets, "The background must be a movie or image in this song folder."
-    # The optional extended fields are effect, second file, transition and two colors.
-    effect, second, transition, *colors = (fields[6:] + [b""] * 5)[:5]
-    if (any(v.strip() not in (b"0", b"1", b"") for v in fields[3:6])
-            or effect.lower() not in (b"", b"stretch", b"stretchnoloop", b"stretchrewind")
-            or second or transition.lower() not in TRANSITIONS or any(colors)):
-        return None, targets, "The background uses a second file or custom visual settings."
-    start = tag.start(2) + tag[2].index(actual[0]) + len(fields[0]) + 1
-    return BackgroundEdit(start, start + len(fields[1]), b"%s", beat), targets, block
+    return BackgroundEdit(start, start + len(fields[1]), b"%s", beat, index), targets, block
 
 
-def movie_lead(beat, bpms):
+def movie_lead(beat, fields):
     """Seconds from the first frame to beat zero, using StepMania note rows."""
     if not beat:
         return 0.0
+    if beat > 0:
+        # A still can precede the movie. Use the chart player's timing events,
+        # including tempo changes and stops. The browser adds the offset once.
+        from steps import timeline
+        timing = {name: re.sub(r"//[^\r\n]*", "", fields[name])
+                  for name in ("BPMS", "STOPS", "FREEZES", "DELAYS", "WARPS") if name in fields}
+        row_beat = round(beat * ROWS_PER_BEAT) / ROWS_PER_BEAT
+        try:
+            points = timeline(timing)
+        except ValueError:
+            return None
+        point = next(p for p in reversed(points) if p["beat"] <= row_beat)
+        if row_beat == point["beat"]:
+            return -point["hit"]
+        return -(point["after"] + (row_beat - point["beat"]) * point["slope"])
+    bpms = fields.get("BPMS", "")
     first = re.sub(r"//[^\r\n]*", "", bpms).strip().split(",", 1)[0]
     position, _, value = first.partition("=")
     try:
@@ -152,12 +205,13 @@ def movie_lead(beat, bpms):
 
 
 def patch(raw, filename):
-    span, _, reason = background(raw, tags(raw))
+    span, expected, reason = background(raw, tags(raw))
     if reason:
         raise ValueError(reason)
     revised = raw[:span.start] + span.template % filename.encode("ascii") + raw[span.end:]
     _, targets, reason = background(revised, tags(revised))
-    if reason or targets != [filename]:
+    expected[span.target:span.target + 1] = [filename]
+    if reason or targets != expected:
         raise ValueError("Could not verify the new background reference.")
     return revised
 
@@ -278,7 +332,7 @@ def describe(folder, names, stamp):
                 music=music, video=video, movies=movies, targets=targets, kind=kind,
                 thumb=video or next((n for n in movies if n != banner), None) or still,
                 note=note, block=block, stamp=stamp, chart_hash=digest(raw),
-                offset=offset, movie_beat=movie_beat, movie_lead=movie_lead(movie_beat, fields.get("BPMS", "")))
+                offset=offset, movie_beat=movie_beat, movie_lead=movie_lead(movie_beat, fields))
 
 
 def subdirs(parent):
@@ -292,6 +346,10 @@ def _record(folder, stamp, data):
     """A cached record must still describe the physical song that was indexed."""
     try:
         song = json.loads(data)
+        # Reparse only rows blocked by the old all-or-nothing sequence rule.
+        # A compatible snapshot must not keep the old warning after an update.
+        if song["block"] == "Expected one background cue. Studio protects background sequences.":
+            return None
         rel = "/".join(folder.parts[-3:])
         if (song["path"] == rel and song["id"] == digest(rel)[:24]
                 and song["root"] in ROOTS and song["root"] == folder.parts[-3]

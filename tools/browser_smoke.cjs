@@ -136,13 +136,15 @@ async function testEarlyMovie() {
   await waitFor("!edit.busy && edit.cut && video.readyState>=2");
   await checkInstallButton(true);
   assert.ok(Math.abs(await evaluate("videoAt(1)") - (1 + lead)) < .00001);
-  assert.ok(await evaluate("$('change').innerText.includes('-0.483')"));
+  assert.ok(await evaluate("$('change').innerText.includes('-0.483') && $('change').innerText.includes('Timed images')"));
   await clickButton("install");
   await waitFor("!edit && rows[0].kind==='Managed' && rows[0].movie_beat===-.483");
+  assert.ok(await evaluate("rows[0].targets[0]===rows[0].video && rows[0].targets[1]==='Ending.png'"));
   await clickSelector(".card");
   await waitFor("edit && !edit.busy && !$('undo').hidden");
   await clickButton("undo");
   await waitFor("!edit && rows[0].video==='Intro.mp4' && rows[0].movies.length===1");
+  assert.deepEqual(await evaluate("rows[0].targets"), ["Intro.mp4", "Ending.png"]);
   await clickButton("clear");
 }
 

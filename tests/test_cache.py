@@ -87,6 +87,22 @@ class StartupCache(unittest.TestCase):
             self.assertEqual(app.list_songs()["count"], 2)
         self.assertEqual(self.load().items, app.catalog.items)
 
+    def test_update_rechecks_old_sequence_blocks_and_reuses_other_charts(self):
+        self.chart.write_text(self.chart.read_text().replace("BGCHANGES:;", "BGCHANGES:0=a.avi,64=end.png;"))
+        other = self.game / "Songs" / "Pack B" / "Other"
+        shutil.copytree(self.song, other)
+        saved = self.seed()
+        legacy = "Expected one background cue. Studio protects background sequences."
+        with closing(sqlite3.connect(saved.db)) as db, db:
+            song = next(s for s in saved.items.values() if s["pack"] == "Pack A")
+            db.execute(catalog.STORE_SONG, catalog._row(self.song, dict(song, block=legacy)))
+        with mock.patch("catalog.read_chart", wraps=catalog.read_chart) as read:
+            app = manager.Manager(self.game, self.cache, False, after_update=True)
+            with app.scan_lock:
+                self.assertEqual(app.catalog.items, saved.items)
+            read.assert_called_once_with(self.chart)
+        self.assertEqual(self.load().items, saved.items)
+
     def test_update_accepts_an_empty_snapshot(self):
         self.chart.unlink()
         self.assertFalse(self.seed().items)

@@ -386,10 +386,12 @@ function startVideoEditor(session) {
     if (detail.audio) audio.src = "media/" + detail.audio;
     if (detail.music_error) warn(detail.music_error);
     if (detail.duration) info.unshift("Song " + time(detail.duration) + " · " + song.music);
-    if (song.movie_beat < 0) {
-      info.push("Background starts at beat " + song.movie_beat + ". " + (song.movie_lead == null ?
-        "Initial BPM unavailable. Preview uses beat zero." :
-        "Preview accounts for the " + Math.round(song.movie_lead * 1000) + " ms lead."));
+    if (song.movie_beat) {
+      const delay = Math.round(-1000 * ((Number(song.offset) || 0) + song.movie_lead));
+      const timing = song.movie_lead == null ? "Timing unavailable. Preview uses beat zero." :
+        delay === 0 ? "The movie and song start together." :
+        "The movie starts " + Math.abs(delay) + " ms " + (delay > 0 ? "after" : "before") + " the song.";
+      info.push("Movie at beat " + song.movie_beat + ". " + timing);
     } else if (Math.abs(Number(song.offset)) >= 0.1) {
       info.push("Chart offset " + Number(song.offset) + " s. Preview approximates beat zero.");
     }
@@ -913,6 +915,10 @@ function installSummary(song) {
   if (song.chart.toLowerCase().endsWith(".dwi")) {
     const backup = song.video ? "Studio will move " + song.video + " to the backup folder. " : "";
     return backup + "StepMania will play this cut from beat zero for every difficulty. The DWI file stays unchanged.";
+  }
+  if (song.targets.length > 1) {
+    return "Studio will back up " + song.chart + " and replace the movie at beat " + song.movie_beat +
+      " for every difficulty. Timed images, transitions and original files stay in place.";
   }
   const timing = song.movie_beat < 0 ? " The start at beat " + song.movie_beat + " and the transition stay unchanged." : "";
   return "Installation backs up " + song.chart +

@@ -122,6 +122,70 @@ class Library(unittest.TestCase):
         install.undo(self.library, updated)
         self.assertEqual(snapshot(self.folder), before)
 
+    def test_one_movie_and_timed_stills_install_twice_and_undo(self):
+        # The comment repeats the movie cue. Only the real filename may change.
+        cues = (b"// 0=Intro.avi, keep these notes\r\n"
+                b"   0=Intro.avi=1.000=0=0=0=StretchNoLoop====,\r\n"
+                b" 128.5=Black.PNG=1=0=0=1=Stretch==CrossFade==,\r\n"
+                b" 144=Ending.jpg,\r\n99999=-nosongbg-=1.000=0=0=0 // preserve\r\n")
+        body = CHART.replace(b"#BGCHANGES:;", b"#BGCHANGES1:" + cues + b";")
+        self.chart.write_bytes(body)
+        (self.folder / "Intro.avi").write_bytes(b"original")
+        (self.folder / "Black.PNG").write_bytes(b"black")
+        before = snapshot(self.folder)
+        song = self.scan()
+        self.assertEqual(song["block"], "")
+        self.assertEqual(song["targets"], ["Intro.avi", "Black.PNG", "Ending.jpg"])
+        clip = self.cache / "cut.mp4"
+        clip.write_bytes(b"replacement")
+        first = install.install(self.library, song, clip, {})
+        self.assertEqual(first["kind"], "Managed")
+        self.assertEqual(first["targets"], [first["video"], "Black.PNG", "Ending.jpg"])
+        expected = body.replace(b"0=Intro.avi=", b"0=" + first["video"].encode() + b"=")
+        self.assertEqual(self.chart.read_bytes(), expected)
+        second = install.install(self.library, first, clip, {})
+        restored = install.undo(self.library, second)
+        self.assertEqual(self.chart.read_bytes(), expected)
+        install.undo(self.library, restored)
+        self.assertEqual(snapshot(self.folder), before)
+
+    def test_fractional_movie_start_followed_by_an_ending_image(self):
+        raw = (b"#TITLE:Demo;\r\n#MUSIC:track.wav;\r\n#OFFSET:1.020;\r\n#BPMS:0.000=148.480;\r\n"
+               b"#BGCHANGES:3.500=old video.avi=1.000=1=0=1,\r\n"
+               b"267.000=ending.jpg=1.000=1=0=1,\r\n"
+               b"99999=-nosongbg-=1.000=0=0=0 // keep this directive\r\n;\r\n"
+               b"#NOTES:dance-single::Easy:2:0,0,0,0,0:\r\n1000\r\n0100\r\n0010\r\n0001\r\n;\r\n")
+        self.chart.unlink()
+        self.chart = self.folder / "Inactive.sm"
+        self.chart.write_bytes(raw)
+        song = self.scan()
+        self.assertEqual((song["block"], song["movie_beat"]), ("", 3.5))
+        self.assertAlmostEqual(-song["movie_lead"] - float(song["offset"]), 0.39433189655)
+        self.assertEqual(catalog.patch(raw, "new.mp4"), raw.replace(b"old video.avi", b"new.mp4"))
+
+    def test_delayed_movie_between_stills_uses_song_timing(self):
+        cues = b"0=intro.png,4=Movie.MP4,88=end.png"
+        body = CHART.replace(b"#BGCHANGES:;", b"#OFFSET:-.2;\n#BPMS:0=120,2=60;\n"
+                            b"#STOPS:1=.5;\n#DELAYS:4=.25;\n#BGCHANGES:" + cues + b";")
+        self.chart.write_bytes(body)
+        song = self.scan()
+        self.assertEqual((song["block"], song["movie_beat"], song["movie_lead"]), ("", 4, -3.75))
+        self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"Movie.MP4", b"new.mp4"))
+        self.assertAlmostEqual(catalog.movie_lead(4, {"BPMS": "0=120,2=60", "STOPS": "1=.5"}), -3.5)
+        self.assertIsNone(catalog.movie_lead(4, {"BPMS": "bad"}))
+
+    def test_ambiguous_or_unsafe_sequences_remain_protected(self):
+        for cues in (b"0=scene.png,64=outro.png", b"0=video.avi,8=video.avi",
+                     b"0=intro.mp4,8=still.jpg,12=video.avi", b"0=video.mp4,0=still.jpg",
+                     b"0=still.png,0.001=video.mp4", b"0=video.avi,2=../outside.jpg",
+                     b"0=old.avi=1.5,12=outro.png", b"0=old.avi,16=outro.png=1=0=0=1=Custom",
+                     b"0=old.avi,12=outro.png=1=0=0=1==other.mp4", b"0=video.mp4,broken",
+                     b"0=old.avi,32=outro.png;\n#BGCHANGES2:1=other.mp4"):
+            with self.subTest(cues=cues):
+                body = CHART.replace(b"BGCHANGES:;", b"BGCHANGES:" + cues + b";")
+                with self.assertRaises(ValueError):
+                    catalog.patch(body, "new.mp4")
+
     def test_early_start_and_stock_transition_are_independent(self):
         for cue in (b"-.5=old.avi", b"-1.250=old.avi=1=0=1=0=StretchRewind====",
                     b"0=old.avi=1=0=0=0=Stretch==CrossFade==", b"0=old.avi=1=0=0=0===SlideUp=="):
@@ -129,7 +193,7 @@ class Library(unittest.TestCase):
                 body = CHART.replace(b"#BGCHANGES:;", b"#BGCHANGES1:" + cue + b";")
                 self.assertEqual(catalog.patch(body, "new.mp4"), body.replace(b"old.avi", b"new.mp4"))
         for bpms in ("", "0=0", "0=nan", "0=broken"):
-            self.assertIsNone(catalog.movie_lead(-.5, bpms))
+            self.assertIsNone(catalog.movie_lead(-.5, {"BPMS": bpms}))
 
     def test_insert_before_steps_and_preserve_encoding(self):
         body = CHART.replace(b"#BGCHANGES:;\r\n", b"").replace(b"Test", b"\xffTest")
