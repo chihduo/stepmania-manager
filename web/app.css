@@ -191,11 +191,27 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 
 /* All song views share the current video cut. */
 .dialogHeader>div:first-child{flex:1;min-width:0}
-.views,.chartTools,.chartTools label,.studioTop,.chartBar{display:flex;align-items:center;gap:10px}
+.viewControls,.views,.chartTools,.chartTools label,.studioTop,.chartBar{display:flex;align-items:center;gap:10px}
 .views{gap:2px;background:#edf2f6;padding:4px;border-radius:10px}
 .views button{border:0;background:none;padding:7px 13px;color:var(--soft);white-space:nowrap}
 .views button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 1px 4px #16243821}
 .views button:hover{color:var(--green)}
+.viewControls{position:relative;min-width:0}
+#helpButton{display:grid;place-items:center;width:38px;height:38px;flex:none;padding:0;color:var(--green)}
+#helpButton[aria-expanded=true]{background:var(--green);border-color:var(--green);color:white}
+/* Leave room for help even when a song has no charts to preview. */
+#editor:has(#editorHelp:not([hidden])){min-height:min(95dvh,650px)}
+#editorHelp{position:absolute;z-index:4;top:calc(100% + 8px);right:0;width:min(425px,100%);max-height:min(520px,68dvh);overflow:auto;overscroll-behavior:contain;background:white;border:1px solid #c8d7df;border-radius:13px;box-shadow:0 10px 35px #13203530}
+#editorHelp>.row{position:sticky;top:0;background:#edf6f4;border-bottom:1px solid #d4e8e3;padding:9px 12px 9px 18px}
+#helpTitle{font-size:16px;letter-spacing:normal;text-transform:none;color:var(--green)}
+#closeHelp{background:transparent;border:0;padding:4px 8px;color:var(--green)}
+#closeHelp:hover{background:#d6ede6}
+#editorHelp dl{margin:0;padding:14px 18px 17px}
+#editorHelp dt{font-weight:700}
+#editorHelp dt:not(:first-child){margin-top:12px}
+#editorHelp dd{margin:2px 0 0;color:#45566b}
+#editorHelp strong{font-weight:600;color:var(--ink)}
+#editorHelp kbd{font:inherit;font-size:12px;font-weight:600;border:1px solid var(--line);border-bottom-width:2px;background:#f5f8fa;border-radius:4px;padding:1px 4px}
 #chartPanel{padding:15px 22px 18px}
 .chartTools,.chartBar{font-variant-numeric:tabular-nums;gap:18px}
 .chartTools{gap:12px}
@@ -265,7 +281,8 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 }
 @media(max-width:730px){
   .dialogHeader{flex-wrap:wrap}
-  .views{order:3;flex-basis:100%}
+  .viewControls{order:3;flex-basis:100%;gap:6px}
+  .viewControls .views{flex:1;min-width:0}
   .views button{flex:1}
   #chartPanel{padding:12px}
   .chartTools,.chartBar{flex-wrap:wrap;gap:8px;font-size:13px}
@@ -318,4 +335,8 @@ fieldset{border:0;padding:12px 0 0;border-top:1px solid var(--line);min-width:0}
 #editSurface iframe{display:block;border:none;width:100%;height:100%}
 #editStatus{padding:6px 16px;background:#edf8f5;color:var(--green);font-size:13px}
 #editStatus.warn{color:var(--warn);background:#fff1e0}
-@media(max-width:510px){.dialogHeader .views button{padding:6px 4px;font-size:12px}}
+@media(max-width:510px){
+  .dialogHeader .views button{padding:6px 4px;font-size:12px;white-space:normal;flex-basis:auto}
+  #helpButton{width:34px;height:34px}
+  #editorHelp{font-size:13px;max-height:65dvh}
+}

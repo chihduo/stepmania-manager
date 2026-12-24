@@ -747,6 +747,56 @@ async function assertChartStart() {
 const editorReady = "document.querySelector('#editSurface iframe')?.requestSave && !$('saveChart').disabled";
 const editorManager = "document.querySelector('#editSurface iframe').contentWindow.app.chartManager";
 
+async function checkHelp(tab, example) {
+  const state = await evaluate("(() => {" +
+    "const button=$('helpButton'), panel=$(button.getAttribute('aria-controls'));" +
+    "const topics=[...panel.querySelectorAll('dl')].filter(item=>item.getClientRects().length);" +
+    "return [button.getAttribute('aria-expanded'),button.getAttribute('aria-label')," +
+    "$('helpTitle').innerText,topics.length,panel.innerText];})()");
+  assert.deepEqual(state.slice(0,4), ["true",tab+" help",tab+" help",1]);
+  assert.ok(state[4].includes(example), "Help should describe " + example);
+}
+
+async function testEditorHelp() {
+  assert.equal(await evaluate("searchLibrary('title','Test Song')"), 1);
+  await clickSelector(".card");
+  await waitFor("edit && !edit.busy && !songSeek.disabled");
+  assert.ok(await evaluate("$('editorHelp').hidden && $('helpButton').querySelector('svg') &&" +
+    " $('helpButton').getAttribute('aria-expanded')==='false'"));
+  await clickButton("playSong");
+  await waitFor("!audio.paused && audio.currentTime>.1");
+  await clickButton("helpButton");
+  await checkHelp("Video editor", "Video starts");
+  assert.ok(await evaluate("!audio.paused && document.activeElement===$('editorHelp')"));
+  await clickButton("chartTab");
+  await waitFor(planned);
+  await checkHelp("Charts & dance", "Check sync");
+  await clickButton("editTab");
+  await waitFor(editorReady);
+  await checkHelp("Edit charts", "Save as new");
+  for (const type of ["keyDown", "keyUp"])
+    await send("Input.dispatchKeyEvent", {type, key:"Escape", code:"Escape", windowsVirtualKeyCode:27});
+  await waitFor("$('editorHelp').hidden && dialog.open && document.activeElement===$('helpButton')");
+  await clickButton("videoTab");
+  await clickButton("helpButton");
+  await clickSelector("#songName");
+  assert.ok(await evaluate("$('editorHelp').hidden && $('helpButton').getAttribute('aria-expanded')==='false'"));
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:740,deviceScaleFactor:1,mobile:false});
+  try {
+    await clickButton("helpButton");
+    await checkHelp("Video editor", "Save playback");
+    assert.ok(await evaluate("['videoTab','chartTab','editTab','helpButton','editorHelp'].every(id=>{" +
+      "const r=$(id).getBoundingClientRect();return r.width>0 && r.left>=0 && r.right<=innerWidth;})"));
+    await clickButton("helpButton");
+    assert.ok(await evaluate("$('editorHelp').hidden"));
+  } finally {
+    await send("Emulation.clearDeviceMetricsOverride");
+  }
+  await clickButton("close");
+  await waitFor("!edit");
+  await clickButton("clear");
+}
+
 async function testChartEditing() {
   const ready = editorReady, editor = editorManager;
   await clickSelector(".editShortcut");
@@ -759,8 +809,13 @@ async function testChartEditing() {
   for (const type of ["keyDown","keyUp"])
     await send("Input.dispatchKeyEvent", {type, key:"2", code:"Digit2", windowsVirtualKeyCode:50, text:type==="keyDown"?"2":""});
   assert.equal(await evaluate(notes), count+1);
+  await clickButton("helpButton");
+  await checkHelp("Edit charts", "Edit Timing");
   await evaluate("window.oldConfirm=confirm; window.confirm=()=>false; $('chartTab').click(); window.confirm=oldConfirm");
   assert.ok(await evaluate("!$('editPanel').hidden"), "Declining to discard the edit keeps it open");
+  await checkHelp("Edit charts", "Edit Timing");
+  await clickButton("closeHelp");
+  assert.equal(await evaluate(notes), count+1);
   await clickButton("saveChart");
   await waitFor(ready + " && $('editStatus').textContent.includes('Saved.')");
   assert.equal(await evaluate(notes), count+1);
@@ -1073,6 +1128,7 @@ async function test() {
   await testWarmStart();
   await waitFor("typeof rows !== 'undefined' && rows.length === 4855 && !scanning");
   await testLibrarySearch();
+  await testEditorHelp();
   await testDwiInstall();
   await testFullInstall();
   await testMoviePlayback();

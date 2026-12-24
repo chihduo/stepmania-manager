@@ -54,6 +54,8 @@ Omit `--read-only` to enable chart saves, video installations and undo. Add `--n
 
 ## Review a song
 
+Click the circled **i** beside the song window’s tabs to open help for **Video editor**, **Charts & dance** or **Edit charts**. Leave it open as you switch tabs to see the matching instructions. Press **Esc** to close help and keep the song open. The tips work offline.
+
 - **All songs** shows a tile for every supported song folder. Tiles load as you scroll. Click the thumbnail or song details to open **Video editor**, use **Charts & dance** to preview steps or choose **Edit charts** to open SMEditor.
 - **All fields** searches across song details and filenames. Choose **Song title**, **Artist**, **Song pack**, **Subtitle**, **Song folder**, **Movie filename**, **Audio filename** or **Chart filename** to narrow the search. For example, select **Artist** and enter `Apink` to exclude matches found only in titles or folders.
 - Searches ignore case and match all the words you type in any order. Changing the field keeps your query and sidebar filters. **Clear filters** resets the search to **All fields**. In **Each movie** view, a movie filename search shows only the matching files.

@@ -479,6 +479,37 @@ function updateVideoUndo(record) {
   else if (record && record.state !== "installed") warn("Interrupted operation. Use Undo to restore the previous version.");
 }
 
+// Help belongs to the tab row, so it can stay open across view changes
+// without reloading a player or touching a chart's working copy.
+const helpButton = $("helpButton"), editorHelp = $("editorHelp");
+function updateEditorHelp(tab) {
+  const title = tab.textContent + " help";
+  $("helpTitle").textContent = helpButton.title = title;
+  helpButton.setAttribute("aria-label", title);
+  for (const topic of editorHelp.querySelectorAll("[data-tab]"))
+    topic.hidden = topic.dataset.tab !== tab.id;
+  editorHelp.scrollTop = 0;
+}
+function showEditorHelp(open, restoreFocus = false) {
+  editorHelp.hidden = !open;
+  helpButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    editorHelp.scrollTop = 0;
+    editorHelp.focus({preventScroll:true});
+  } else if (restoreFocus) helpButton.focus({preventScroll:true});
+}
+helpButton.onclick = () => showEditorHelp(editorHelp.hidden);
+$("closeHelp").onclick = () => showEditorHelp(false, true);
+function dismissHelpOutside(event) {
+  if (!editorHelp.hidden && !event.target.closest(".viewControls")) showEditorHelp(false);
+}
+dialog.addEventListener("pointerdown", dismissHelpOutside);
+dialog.addEventListener("focusin", dismissHelpOutside);
+// Pointer events inside the YouTube and SMEditor frames stay in those frames.
+window.addEventListener("blur", () => {
+  if (!editorHelp.hidden && document.activeElement instanceof HTMLIFrameElement) showEditorHelp(false);
+});
+
 let chartPlayer, chartEditor;
 function switchView(charts) {
   if (edit?.writing || (edit && chartEditor && !chartEditor.canLeave())) return;
@@ -491,6 +522,7 @@ function switchView(charts) {
   $("videoTab").setAttribute("aria-pressed", String(!charts));
   $("chartTab").setAttribute("aria-pressed", String(charts === true));
   $("editTab").setAttribute("aria-pressed", String(editing));
+  updateEditorHelp($(editing ? "editTab" : charts ? "chartTab" : "videoTab"));
   dialog.scrollTop = 0;
   if (!charts) {
     chartPlayer?.close();
@@ -533,13 +565,17 @@ function canCloseEditor() {
   return !edit?.writing && (!chartEditor || chartEditor.canLeave());
 }
 dialog.oncancel = e => {
-  if (edit?.previewButton) {
+  if (!editorHelp.hidden) {
+    e.preventDefault();
+    showEditorHelp(false, true);
+  } else if (edit?.previewButton) {
     e.preventDefault();
     closeYouTubePreview(true);
   } else if (!canCloseEditor()) e.preventDefault();
 };
 $("close").onclick = () => { if (canCloseEditor()) dialog.close(); };
 dialog.onclose = () => {
+  showEditorHelp(false);
   closeYouTubePreview();
   stopCut();
   audio.pause();

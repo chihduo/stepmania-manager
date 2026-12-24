@@ -83,7 +83,7 @@ function createChartEditor() {
         p.doc.converting ? "Saves every difficulty in " + p.doc.destination + " and keeps the original file." : "";
       message([notice, format, p.doc.warning, reminder].filter(Boolean).join(" "), !!p.doc.warning);
       controls(true);
-      p.frame.focus();
+      if ($("editorHelp").hidden) p.frame.focus();
     } catch (error) { message(error.message, true); }
   }
 

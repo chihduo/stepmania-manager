@@ -56,10 +56,55 @@
 <dialog id="editor" aria-labelledby="songName">
   <div class="dialogHeader">
     <div><h2 id="songName"></h2><div id="where"></div></div>
-    <div class="views" role="group" aria-label="Song view">
-      <button type="button" id="videoTab" aria-pressed="true" aria-controls="videoPanel">Video editor</button>
-      <button type="button" id="chartTab" aria-pressed="false" aria-controls="chartPanel">Charts &amp; dance</button>
-      <button type="button" id="editTab" aria-pressed="false" aria-controls="editPanel">Edit charts</button>
+    <div class="viewControls">
+      <div class="views" role="group" aria-label="Song view">
+        <button type="button" id="videoTab" aria-pressed="true" aria-controls="videoPanel">Video editor</button>
+        <button type="button" id="chartTab" aria-pressed="false" aria-controls="chartPanel">Charts &amp; dance</button>
+        <button type="button" id="editTab" aria-pressed="false" aria-controls="editPanel">Edit charts</button>
+      </div>
+      <button type="button" id="helpButton" aria-label="Editor help" aria-expanded="false" aria-controls="editorHelp">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <circle cx="12" cy="7.6" r="1.25"/>
+          <path d="M12 11v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <section id="editorHelp" aria-labelledby="helpTitle" tabindex="-1" hidden>
+        <div class="row">
+          <h3 id="helpTitle" aria-live="polite"></h3>
+          <button type="button" id="closeHelp" aria-label="Close help">✕</button>
+        </div>
+        <dl data-tab="videoTab" hidden>
+          <dt>Choose a video</dt>
+          <dd>Select a movie in the song folder, open a local file, or search YouTube. Paste a video link to load it directly.</dd>
+          <dt>Align the first frame</dt>
+          <dd>Move the song slider and click <strong>Set here</strong> beside <strong>Video starts</strong>, or enter seconds or a beat. <strong>Loop</strong> repeats the cut as the song continues.</dd>
+          <dt>Trim and preview</dt>
+          <dd><strong>Start</strong> and <strong>End</strong> select which part of the video to keep. Use the scissors to preview it. Turn off <strong>Sync video and song</strong> to seek independently.</dd>
+          <dt>Save your changes</dt>
+          <dd>Use <strong>Save playback</strong> to keep the current movie. For a replacement, install the full video or choose <strong>Prepare MP4</strong> and then <strong>Install for this song</strong>. <strong>Save MP4</strong> downloads a copy.</dd>
+        </dl>
+        <dl data-tab="chartTab" hidden>
+          <dt>Preview a passage</dt>
+          <dd>Choose a chart and difficulty. Click <strong>First step</strong> to skip the intro, then <strong>Play</strong>. Drag the timeline or lower <strong>Speed</strong> to study a tricky section.</dd>
+          <dt>Check the timing</dt>
+          <dd>Turn on <strong>Claps</strong> to hear each step. <strong>Check sync</strong> estimates whether taps fall early or late against the music. It leaves the chart unchanged.</dd>
+          <dt>Watch the dancer</dt>
+          <dd>Blue marks the left foot and gold marks the right. Drag to rotate the camera, scroll to zoom, or click <strong>Reset view</strong>.</dd>
+          <dt>Try different footwork</dt>
+          <dd>Change <strong>Footing</strong> to try another way to play. Use <strong>Move preferences</strong> to avoid specific moves. For Pump charts, try a DDR layout in the preview.</dd>
+        </dl>
+        <dl data-tab="editTab" hidden>
+          <dt>Choose a chart</dt>
+          <dd>Use the first menu to pick the source file, layout and difficulty. Pump charts open with their original steps even after a DDR preview.</dd>
+          <dt>Edit steps and timing</dt>
+          <dd>Click in the chart and use the number keys to place or remove notes. <strong>Edit Timing</strong> adjusts offset, tempo and timing events. Shared timing can affect other difficulties.</dd>
+          <dt>Keep the original difficulty</dt>
+          <dd>Choose an unused <strong>Difficulty</strong>, set the <strong>Meter</strong> and click <strong>Save as new</strong> to add a copy.</dd>
+          <dt>Review and save</dt>
+          <dd>Press <kbd>Ctrl</kbd> + <kbd>S</kbd> to review the destination and changes. Close StepMania before confirming. Studio saves charts as SSC. <strong>Undo save</strong> restores the previous version.</dd>
+        </dl>
+      </section>
     </div>
     <button id="close" aria-label="Close editor">✕</button>
   </div>
