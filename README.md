@@ -62,7 +62,7 @@ Omit `--read-only` to enable confirmed chart saves, video installations and undo
 - **Current background** shows each local video's last modified date and time in your browser's time zone. Reopen the editor to refresh these timestamps.
 - Click any local movie in the editor to preview or recut it. Alternatively, edit the suggested YouTube query, paste an HTTPS YouTube video link or choose a video file from Windows. The source limit is 1 GiB. Only a selected result or pasted URL starts downloading video. Use media you have permission to use.
 - **Search** shows up to ten YouTube candidates at a time. Scroll to the bottom of the list and click **Load more** to append the next batch. Earlier videos stay in place and duplicates are skipped. Edit the query and press **Search** to start a fresh list. Neither action changes your selected video or trim points.
-- Click **Open...** on any YouTube result to watch the original video in a new tab. Your current preview and trim points stay in place. Clicking the thumbnail or title downloads the video for editing.
+- Click the external link icon (↗) in the upper right of a YouTube result to watch it in a new tab. Your current preview and trim points stay in place. Clicking the thumbnail or title downloads the video for editing.
 - Each YouTube result shows the **download resolution** and frame rate when available. Hover over the result for the pixel dimensions. If YouTube offers a higher resolution, it appears alongside the download quality. The manager still downloads up to 1080p.
 - You can select a result while **Checking quality…** is visible. The manager looks up format metadata in the background and remembers successful checks during the session. **Quality unavailable** means the lookup failed. You can still select the video or repeat the search to retry.
 
@@ -178,7 +178,7 @@ Use `MAJOR.MINOR.PATCH` in `release.json`. Choose the next number from the lates
 
 | Change | When to use it | Example | Next version |
 | --- | --- | --- | --- |
-| Patch | Bug fixes, performance improvements and small conveniences in an existing task | Add **Open...** to each YouTube result | `1.0.1` |
+| Patch | Bug fixes, performance improvements and small conveniences in an existing task | Add a link to open each YouTube result in a new tab | `1.0.1` |
 | Minor | A new capability that works with existing installations | Add batch video trimming | `1.1.0` |
 | Major | A breaking change or a redesign that requires users to change how they work | Require a new installation because of a launcher protocol change | `2.0.0` |
 

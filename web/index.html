@@ -74,6 +74,13 @@
       <h3>Find a replacement</h3>
       <form id="searchForm"><input id="terms" aria-label="YouTube search or video URL" placeholder="Search YouTube or paste a link" maxlength="300" required><button>Search</button></form>
       <label class="file">＋ Choose a local video<input id="upload" type="file" accept="video/*,.avi,.mkv,.flv,.wmv"></label>
+      <template id="youtubeLink">
+        <a target="_blank" rel="noopener noreferrer" title="Open the original video on YouTube in a new tab">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M14 3h7v7M21 3 10 14"/>
+          </svg>
+        </a>
+      </template>
       <div id="matches"></div>
       <div id="matchFooter" class="row" hidden>
         <span id="matchCount" role="status"></span>

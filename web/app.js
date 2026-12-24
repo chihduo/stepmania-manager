@@ -586,11 +586,8 @@ function searchVideos(more) {
       const button = sourceButton("https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg",
         item.title, detail, selected => loadSource("youtube", {url}, item.title + " [" + item.id + "]", selected));
       button.querySelector("b").after(node("span", "Checking quality…", "quality"));
-      const link = node("a", "Open...");
+      const link = $("youtubeLink").content.firstElementChild.cloneNode(true);
       link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.title = "Open the original video on YouTube in a new tab";
       link.setAttribute("aria-label", "Open " + item.title + " on YouTube in a new tab");
       const result = node("div", undefined, "youtubeResult");
       result.append(button, link);

@@ -128,6 +128,8 @@ async function independentPlayback() {
 }
 
 async function testVideoSearch() {
+  const title = "Candidate 1 — Official music video with an extended introduction and a live dance performance";
+  const channel = "ExtraLongChannelNameWithoutSpacesForTestingFullVideoDetails";
   const state = "[edit.label, start(), end(), audio.currentTime, video.currentTime]";
   const before = await evaluate(state);
   // Append while quality checks are pending. Simulate a transient failure
@@ -149,7 +151,9 @@ async function testVideoSearch() {
         if (pages.length === 2) return Response.json({error:"Try again"}, {status:400});
         const ids = query === "Refined" ? [5] : offset ? [4,5,5,6] : [1,2,3,4];
         const results = ids.map(i => ({
-          id:"1234567890" + i, title:"Candidate " + i, flags:[], duration:90, channel:"Test"
+          id:"1234567890" + i, title:i===1 ? ${JSON.stringify(title)} : "Candidate " + i,
+          flags:i===1 ? ["Check artist", "Alternate version"] : [], duration:90,
+          channel:i===1 ? ${JSON.stringify(channel)} : "Test"
         }));
         return Response.json({results, next: query === "Demo" && !offset ? 10 : null});
       }
@@ -177,7 +181,9 @@ async function testVideoSearch() {
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#matches a'), a=>a.href)"),
     [1,2,3,4,5,6].map(i => watch + i));
   assert.ok(await evaluate(`[...document.querySelectorAll('#matches a')].every(a =>
-    a.innerText==='Open...' && a.target==='_blank' && a.relList.contains('noopener') &&
+    !a.textContent.trim() && a.querySelector('svg[aria-hidden=true]')?.getBoundingClientRect().width>0 &&
+    a.getAttribute('aria-label').includes(a.parentElement.querySelector('b').textContent) &&
+    a.title.includes('new tab') && a.target==='_blank' && a.relList.contains('noopener') &&
     a.relList.contains('noreferrer') && !a.closest('button'))`));
   await clickSelector("#matches > :last-child a");
   let tab;
@@ -186,7 +192,7 @@ async function testVideoSearch() {
     tab = targetInfos.find(t => t.type==="page" && t.url===watch+"6");
     if (!tab) await sleep(50);
   }
-  assert.ok(tab, "Open... should open the original video in a new tab");
+  assert.ok(tab, "The external link icon should open the original video in a new tab");
   await send("Target.closeTarget", {targetId:tab.targetId});
   assert.equal(await evaluate("location.href"), url);
   assert.deepEqual(await evaluate("downloads"), []);
@@ -198,6 +204,16 @@ async function testVideoSearch() {
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.quality'), n=>n.innerText.split('\\n').join(' '))"),
     ["1080p 59.94 fps Up to 2160p on YouTube", "720p", "Quality unavailable", "480p 30 fps", "720p", "1080p"]);
   assert.ok(await evaluate("$('matches').querySelector('button').title.includes('1920 × 1080') && !edit.busy"));
+  assert.deepEqual(await evaluate("Array.from(firstResult.querySelectorAll('b, small'), el => el.textContent)"),
+    [title, "1:30.0 · Check artist · Alternate version · " + channel]);
+  for (const width of [1200, 768, 375]) {
+    await send("Emulation.setDeviceMetricsOverride", {width, height:780, deviceScaleFactor:1, mobile:false});
+    assert.ok(await evaluate(`[...firstResult.querySelectorAll('b, small, .quality')].every(el =>
+      el.clientWidth>0 && el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight &&
+      el.getBoundingClientRect().right<=firstResult.querySelector('a').getBoundingClientRect().left)`),
+      "Full video details should fit beside the icon at width " + width);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
   await evaluate("$('terms').value='Refined'; $('terms').dispatchEvent(new Event('input'))");
   assert.ok(await evaluate("$('matchFooter').hidden"));
   await evaluate("$('searchForm').requestSubmit()");
