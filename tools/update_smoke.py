@@ -33,9 +33,10 @@ def main():
         song.write_text("#TITLE:Example;\n#NOTES:0000;")
         original = song.read_bytes()
         base = game / "VideoManager"
+        script = "Start-Video-Manager.sh"
         for version in ("1.0.0", "1.1.0", "1.2.0", "1.3.0"):
             folder = base if version == "1.0.0" else base / "versions" / version
-            for name in runtime_files(ROOT):
+            for name in (*runtime_files(ROOT), script):
                 target = folder / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, target)
@@ -47,10 +48,17 @@ def main():
             if version == "1.3.0":
                 (folder / "manager.py").write_text('raise SystemExit("Intentional startup failure")')
 
-        for attempt in range(2):
-            command = "launcher.py" if not attempt else "manager.py"
-            process = subprocess.Popen([sys.executable, "-B", base / command, "--cache", Path(tmp) / "cache",
-                                        "--no-browser"], cwd=game, stdout=subprocess.PIPE, text=True)
+        # Both Bash entry points must follow current.json even from a different
+        # working directory and an older downloaded copy of the script.
+        launches = (
+            (game, [sys.executable, "-B", base / "launcher.py"]),
+            (game, [sys.executable, "-B", base / "manager.py"]),
+            (tmp, ["bash", base / script]),
+            (tmp, ["bash", base / "versions/1.1.0" / script]),
+        )
+        for attempt, (cwd, command) in enumerate(launches):
+            process = subprocess.Popen([*command, "--cache", Path(tmp) / "cache", "--no-browser"],
+                                       cwd=cwd, stdout=subprocess.PIPE, text=True)
             try:
                 for line in process.stdout:
                     if line.startswith("Open  "):

@@ -11,7 +11,7 @@ import updates
 
 OUTPUT = ROOT / "dist" / "StepMania-Video-Manager.zip"
 FILES = (
-    "README.md", "Start-Video-Manager.cmd",
+    "README.md", "Start-Video-Manager.cmd", "Start-Video-Manager.sh",
     *updates.runtime_files(ROOT),
     "web/footnotes/Footnotes-LICENSE.txt", "web/footnotes/Three-LICENSE.txt",
     "web/footnotes/StepMania-LICENSE.txt", "web/Assistant-OFL.txt",
@@ -27,6 +27,10 @@ def build():
     try:
         with ZipFile(path, "w", ZIP_DEFLATED, compresslevel=9) as archive:
             for name in FILES:
+                if name.endswith(".sh"):
+                    # Keep the executable bit for users who extract with unzip in WSL.
+                    archive.write(ROOT / name, "VideoManager/" + name)
+                    continue
                 data = (ROOT / name).read_bytes()
                 if name == "README.md":
                     # Only the checkout has developer tools and the original design documents.

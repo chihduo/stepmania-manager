@@ -9,7 +9,19 @@ Browse `Songs/` and `Songs 2/` together, edit steps and timing in SMEditor, watc
 3. Double-click **VideoManager/Start-Video-Manager.cmd**. It uses your default WSL distribution. Keep the console open. If the browser does not start automatically, copy the complete local link from the console into Edge or Chrome.
 4. Close the browser tab and press **Ctrl+C** in the console to stop the server.
 
-If your default WSL distribution is different, open your Ubuntu terminal in the game folder and run the following commands. The first checks your tools.
+## Start directly from WSL
+
+Open Ubuntu in the game folder and run the Bash launcher. Keep the terminal open while you use StepMania Studio. Press **Ctrl+C** to stop it.
+
+```bash
+bash VideoManager/Start-Video-Manager.sh
+```
+
+You can also call the script by its full path from any directory. It looks for `Songs/` or `Songs 2/` above the manager folder. Use `--game "/mnt/d/Games/StepMania"` to choose a different game folder, or `--no-browser` to print the link without opening it. Run with `--help` for all options.
+
+Both shortcuts use the same installed version. If **Check update…** added the script under `VideoManager/versions/<version>/`, you can run it there or copy just `Start-Video-Manager.sh` beside `Start-Video-Manager.cmd`.
+
+For older installations without the Bash launcher, you can check your tools and start Python directly from the game folder.
 
 ```bash
 command -v python3 ffmpeg ffprobe yt-dlp node
